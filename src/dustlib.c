@@ -15,6 +15,8 @@ static const DustLibLocalParams default_local = {
     .sn_destruction_efficiency = 0.1,
     .sn_reference_energy_erg = 1.0e51,
     .sn_ambient_density_cm3 = 1.0,
+    .growth_mode = DUSTLIB_GROWTH_LOCAL_THRESHOLDS,
+    .cold_gas_fraction = 0.1,
 };
 
 static bool FiniteNonnegative(double value)
@@ -50,14 +52,22 @@ static bool ValidProfile(DustLibProfile profile)
     return profile == DUSTLIB_ASURA_LEGACY || profile == DUSTLIB_ONE_ZONE_LEGACY || profile == DUSTLIB_STANDARD;
 }
 
+static bool ValidGrowth(const DustLibLocalParams *local)
+{
+    return local->growth_mode == DUSTLIB_GROWTH_LOCAL_THRESHOLDS ||
+        (local->growth_mode == DUSTLIB_GROWTH_COLD_FRACTION &&
+         FiniteNonnegative(local->cold_gas_fraction) && local->cold_gas_fraction <= 1.0);
+}
+
 static bool ValidLocal(const DustLibLocalParams *local, DustLibProfile profile)
 {
     return local && FiniteNonnegative(local->accretion_min_density_cm3) &&
         FiniteNonnegative(local->accretion_max_temperature_K) && FinitePositive(local->accretion_timescale_yr) &&
         FiniteNonnegative(local->sn_destruction_efficiency) && local->sn_destruction_efficiency <= 1.0 &&
         FinitePositive(local->sn_reference_energy_erg) &&
-        (profile != DUSTLIB_STANDARD || !local->metal_dependent_sn_destruction ||
-         FinitePositive(local->sn_ambient_density_cm3));
+        (profile != DUSTLIB_STANDARD ||
+         (ValidGrowth(local) &&
+          (!local->metal_dependent_sn_destruction || FinitePositive(local->sn_ambient_density_cm3))));
 }
 
 DustLibStatus DustLibSetRunParamProfile(DustLibRunParams *params, DustLibProfile profile)
@@ -157,6 +167,8 @@ static bool ValidAccretionInput(const DustLibModel *model, const DustLibAccretio
         return false;
     if (model->profile == DUSTLIB_ONE_ZONE_LEGACY)
         return isfinite(input->metallicity_over_solar);
+    if (DustLibUsesColdFraction(model))
+        return !model->local.metal_dependent_accretion || isfinite(input->metallicity_over_solar);
     return FiniteNonnegative(input->density_cm3) && FiniteNonnegative(input->temperature_K) &&
         (!model->local.metal_dependent_accretion || isfinite(input->metallicity));
 }
@@ -218,11 +230,11 @@ DustLibStatus DustLibTryDestructionRate(const DustLibModel *model,
     double solid_msun_pc2, double ism_msun_pc2, double sn_pc2_yr,
     double metallicity_over_solar, double *rate)
 {
-    if (!model || model->profile != DUSTLIB_ONE_ZONE_LEGACY || !rate || !isfinite(solid_msun_pc2) ||
+    if (!model || model->profile == DUSTLIB_ASURA_LEGACY || !rate || !isfinite(solid_msun_pc2) ||
         !FiniteNonnegative(ism_msun_pc2) || !FiniteNonnegative(sn_pc2_yr) ||
         !isfinite(metallicity_over_solar))
         return DUSTLIB_INVALID_INPUT;
-    double value = model->enabled ? DustLibLegacyDestructionRate(solid_msun_pc2, ism_msun_pc2,
+    double value = model->enabled ? DustLibLegacyDestructionRate(model, solid_msun_pc2, ism_msun_pc2,
         sn_pc2_yr, metallicity_over_solar) : 0.0;
     return StoreResult(rate, value, false);
 }

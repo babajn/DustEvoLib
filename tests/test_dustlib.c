@@ -321,6 +321,84 @@ static void CheckStandardSweptMass(void)
     DustLibFree(standard);
 }
 
+static void CheckStandardGrowth(void)
+{
+    DustLibRunParams params = MakeParameters(DUSTLIB_STANDARD, true, true);
+    DustLibLocalParams local = params.local;
+    if (local.growth_mode != DUSTLIB_GROWTH_LOCAL_THRESHOLDS) {
+        fputs("standard growth must default to local thresholds\n", stderr);
+        exit(EXIT_FAILURE);
+    }
+    RequireBits(local.cold_gas_fraction, 0.1, "default cold-gas fraction");
+    local.growth_mode = DUSTLIB_GROWTH_COLD_FRACTION;
+    const double invalid_fractions[] = {-0.1, 1.1, INFINITY, NAN};
+    for (size_t i = 0; i < LENGTH(invalid_fractions); ++i) {
+        local.cold_gas_fraction = invalid_fractions[i];
+        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_INVALID_INPUT,
+            "standard rejects invalid cold-gas fraction");
+    }
+
+    const double fractions[] = {0.0, 0.1, 1.0};
+    const double metallicities[] = {0.0, 0.117, 1.0};
+    for (size_t f = 0; f < LENGTH(fractions); ++f) {
+        local.cold_gas_fraction = fractions[f];
+        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "standard cold-gas settings");
+        DustLibModel *model;
+        RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize cold-gas model");
+        for (size_t z = 0; z < LENGTH(metallicities); ++z) {
+            const DustLibAccretionInput input = {NAN, NAN, NAN, metallicities[z]};
+            double time;
+            RequireStatus(DustLibTryAccretionTimescale(model, &input, &time), DUSTLIB_OK, "cold-gas time");
+            RequireBits(time, 2.0e7 / metallicities[z], "cold-gas reference time");
+            double rate;
+            RequireStatus(DustLibTryAccretionGrowthRate(model, &input, 1.0, 0.23, &rate), DUSTLIB_OK,
+                "standard cold-gas rate");
+            RequireBits(rate, fractions[f] * (1.0 - 0.23 / 1.0) * 0.23 / time, "cold-gas rate bits");
+            if (fractions[f] == 0.1)
+                RequireBits(rate, OracleOneZoneGrowth(1.0, 0.23, metallicities[z]),
+                    "cold-gas rate uses one-zone arithmetic before depletion");
+            RequireStatus(DustLibTryAccretionGrowthRate(model, &input, 1.0, 2.0, &rate), DUSTLIB_OK,
+                "standard cold-gas growth after depletion");
+            RequireBits(rate, 0.0, "cold-gas growth is clamped after depletion");
+            RequireStatus(DustLibTryAccretionGrowthRate(model, &input, 0.0, 2.0, &rate), DUSTLIB_OK,
+                "standard cold-gas growth with zero total");
+            RequireBits(rate, 0.0, "cold-gas growth with zero total is zero");
+        }
+        DustLibFree(model);
+    }
+}
+
+static void CheckStandardContinuousDestruction(void)
+{
+    DustLibRunParams params = MakeParameters(DUSTLIB_STANDARD, true, true);
+    DustLibModel *model;
+    RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize standard continuous destruction");
+    const double solid = 0.7, ism = 37.23, sn_rate = 2.3e-11;
+    const double metallicities[] = {0.0, 0.1, 1.0};
+    for (size_t z = 0; z < LENGTH(metallicities); ++z) {
+        double rate;
+        RequireStatus(DustLibTryDestructionRate(model, solid, ism, sn_rate, metallicities[z], &rate),
+            DUSTLIB_OK, "standard continuous destruction");
+        RequireBits(rate, OracleOneZoneDestruction(solid, ism, sn_rate, metallicities[z]),
+            "standard continuous destruction matches one-zone at default settings");
+    }
+    DustLibFree(model);
+
+    DustLibLocalParams local = params.local;
+    local.sn_ambient_density_cm3 = 0.25;
+    local.sn_destruction_efficiency = 0.3;
+    RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "standard continuous destruction settings");
+    RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK,
+        "initialize with continuous destruction settings");
+    const double swept_mass = 1535.0 * pow(0.25, -0.202) * pow(1.039, -0.289);
+    double rate;
+    RequireStatus(DustLibTryDestructionRate(model, solid, ism, sn_rate, 1.0, &rate),
+        DUSTLIB_OK, "standard continuous destruction with local settings");
+    RequireBits(rate, solid / (ism / (0.3 * swept_mass * sn_rate)),
+        "standard continuous destruction honors ambient density and efficiency");
+    DustLibFree(model);
+}
+
 int main(int argc, char *argv[])
 {
     if (argc > 2 || (argc == 2 && strcmp(argv[1], "--trace") != 0)) {
@@ -349,6 +427,10 @@ int main(int argc, char *argv[])
     CheckLocal(DUSTLIB_STANDARD, false);
     test_suite = "standard-condensation";
     CheckCondensation(DUSTLIB_STANDARD);
+    test_suite = "standard-growth-modes";
+    CheckStandardGrowth();
+    test_suite = "standard-continuous-destruction";
+    CheckStandardContinuousDestruction();
     if (!trace_results)
         printf("%zu exact numerical comparisons passed\n", bit_checks);
     return EXIT_SUCCESS;

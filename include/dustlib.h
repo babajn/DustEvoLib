@@ -52,6 +52,11 @@ typedef struct {
     double condensation_efficiency[DUSTLIB_SOURCE_COUNT];
 } DustLibElementProperties;
 
+typedef enum {
+    DUSTLIB_GROWTH_LOCAL_THRESHOLDS = 0,
+    DUSTLIB_GROWTH_COLD_FRACTION
+} DustLibGrowthMode;
+
 typedef struct {
     bool metal_dependent_accretion;
     bool metal_dependent_sn_destruction;
@@ -62,6 +67,9 @@ typedef struct {
     double sn_reference_energy_erg;
     /* Ambient number density for standard metal-dependent SN destruction. */
     double sn_ambient_density_cm3;
+    /* Standard profile only. Cold-fraction growth uses n=100 cm^-3 and T=50 K. */
+    DustLibGrowthMode growth_mode;
+    double cold_gas_fraction;
 } DustLibLocalParams;
 
 typedef struct {
@@ -102,7 +110,7 @@ DustLibStatus DustLibTryDestructionFractionPerEvent(const DustLibModel *model,
     double gas_mass_msun, double metallicity, double *fraction);
 DustLibStatus DustLibTryDestructionTimescaleDiagnostic(const DustLibModel *model,
     double gas_mass_msun, double metallicity, double sn_equivalent, double *time);
-/* The one-zone rate is positive for destruction of a positive solid surface density. */
+/* Continuous destruction is supported by the standard and one-zone legacy profiles. */
 DustLibStatus DustLibTryDestructionRate(const DustLibModel *model,
     double solid_msun_pc2, double ism_msun_pc2, double sn_pc2_yr,
     double metallicity_over_solar, double *rate);

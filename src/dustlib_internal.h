@@ -14,13 +14,19 @@ struct DustLibModel {
     DustLibElementProperties properties[];
 };
 
+static inline bool DustLibUsesColdFraction(const DustLibModel *model)
+{
+    return model->profile == DUSTLIB_STANDARD && model->local.growth_mode == DUSTLIB_GROWTH_COLD_FRACTION;
+}
+
 double DustLibLegacyAccretionTimescale(const DustLibModel *model, const DustLibAccretionInput *input);
 double DustLibLegacyGrowthRate(const DustLibModel *model, const DustLibAccretionInput *input,
     double total, double solid);
 double DustLibLegacyDestructionFraction(const DustLibModel *model, double gas_mass, double metallicity);
 double DustLibLegacyDestructionDiagnostic(const DustLibModel *model, double gas_mass,
     double metallicity, double sn_equivalent);
-double DustLibLegacyDestructionRate(double solid, double ism, double sn_rate, double metallicity_over_solar);
+double DustLibLegacyDestructionRate(const DustLibModel *model, double solid, double ism,
+    double sn_rate, double metallicity_over_solar);
 double DustLibLegacyCondense(const DustLibModel *model, DustLibSource source,
     size_t index, const double *ejecta);
 

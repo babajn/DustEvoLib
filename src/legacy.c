@@ -7,6 +7,11 @@ double DustLibLegacyAccretionTimescale(const DustLibModel *model, const DustLibA
 {
     if (model->profile == DUSTLIB_ONE_ZONE_LEGACY)
         return 2.0e7 / input->metallicity_over_solar;
+    if (DustLibUsesColdFraction(model)) {
+        if (!model->local.metal_dependent_accretion)
+            return model->local.accretion_timescale_yr;
+        return model->local.accretion_timescale_yr / input->metallicity_over_solar;
+    }
     if (input->density_cm3 < model->local.accretion_min_density_cm3 ||
         input->temperature_K > model->local.accretion_max_temperature_K)
         return DBL_MAX;
@@ -26,11 +31,15 @@ double DustLibLegacyGrowthRate(const DustLibModel *model, const DustLibAccretion
         const double time = 2.0e7 / input->metallicity_over_solar;
         return 0.1 * (1.0 - solid / total) * solid / time;
     }
-    if (solid == 0.0)
+    const bool cold_fraction = DustLibUsesColdFraction(model);
+    if (!cold_fraction && solid == 0.0)
         return 0.0;
     const double time = DustLibLegacyAccretionTimescale(model, input);
     const double available = 1.0 - solid / total;
-    return solid * ((available > 0.0 ? available : 0.0) / time);
+    const double depletion = available > 0.0 ? available : 0.0;
+    if (cold_fraction)
+        return model->local.cold_gas_fraction * depletion * solid / time;
+    return solid * (depletion / time);
 }
 
 /* Asano et al. (2013), eq. (14). Number density in cm^-3, mass in solar masses. */
@@ -40,19 +49,22 @@ static double AsanoSweptMass(double density_cm3, double metallicity_over_solar)
     return 1535.0 * pow(density_cm3, -0.202) * sweep_factor;
 }
 
-static double LocalSweptMass(const DustLibModel *model, double metallicity)
+static double FixedSweptMass(const DustLibModel *model)
 {
-    if (model->local.metal_dependent_sn_destruction) {
-        const double metallicity_over_solar = metallicity / model->solar_metal_mass_fraction;
-        if (model->profile == DUSTLIB_STANDARD)
-            return AsanoSweptMass(model->local.sn_ambient_density_cm3, metallicity_over_solar);
-        return 1535.0 * pow(metallicity_over_solar + 0.39, -0.289);
-    }
-
     const double energy51 = 1.0e-51 * model->local.sn_reference_energy_erg;
     const double velocity = 200.0 * pow(0.25, 0.1429) * pow(energy51, 0.0714);
     const double velocity100 = 1.0e-2 * velocity;
     return 6800.0 * energy51 / (velocity100 * velocity100);
+}
+
+static double LocalSweptMass(const DustLibModel *model, double metallicity)
+{
+    if (!model->local.metal_dependent_sn_destruction)
+        return FixedSweptMass(model);
+    const double metallicity_over_solar = metallicity / model->solar_metal_mass_fraction;
+    if (model->profile == DUSTLIB_STANDARD)
+        return AsanoSweptMass(model->local.sn_ambient_density_cm3, metallicity_over_solar);
+    return 1535.0 * pow(metallicity_over_solar + 0.39, -0.289);
 }
 
 static double LocalFraction(const DustLibModel *model, double gas_mass, double swept_mass)
@@ -78,10 +90,20 @@ double DustLibLegacyDestructionDiagnostic(const DustLibModel *model, double gas_
     return gas_mass / (efficiency * swept_mass * sn_equivalent);
 }
 
-double DustLibLegacyDestructionRate(double solid, double ism, double sn_rate, double metallicity_over_solar)
+double DustLibLegacyDestructionRate(const DustLibModel *model, double solid, double ism,
+    double sn_rate, double metallicity_over_solar)
 {
-    const double swept_mass = AsanoSweptMass(1.0, metallicity_over_solar);
-    const double time = ism / (0.1 * swept_mass * sn_rate);
+    double swept_mass, efficiency;
+    if (model->profile == DUSTLIB_ONE_ZONE_LEGACY) {
+        swept_mass = AsanoSweptMass(1.0, metallicity_over_solar);
+        efficiency = 0.1;
+    } else {
+        swept_mass = model->local.metal_dependent_sn_destruction
+            ? AsanoSweptMass(model->local.sn_ambient_density_cm3, metallicity_over_solar)
+            : FixedSweptMass(model);
+        efficiency = model->local.sn_destruction_efficiency;
+    }
+    const double time = ism / (efficiency * swept_mass * sn_rate);
     return solid / time;
 }
 
