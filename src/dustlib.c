@@ -239,6 +239,22 @@ DustLibStatus DustLibTryDestructionRate(const DustLibModel *model,
     return StoreResult(rate, value, false);
 }
 
+DustLibStatus DustLibTryClassifyAGBEjecta(const DustLibModel *model,
+    const double *ejecta, DustLibSource *source)
+{
+    if (!model || !ejecta || !source)
+        return DUSTLIB_INVALID_INPUT;
+
+    const double minimum = 1.0e-20;
+    const double carbon = ejecta[model->index_by_role[DUSTLIB_ROLE_C]] / model->weight_by_role[DUSTLIB_ROLE_C];
+    const double oxygen = ejecta[model->index_by_role[DUSTLIB_ROLE_O]] / model->weight_by_role[DUSTLIB_ROLE_O];
+    /* Match ASURA's MAX(minimum, count), which leaves an unordered count unchanged. */
+    const double nC = minimum > carbon ? minimum : carbon;
+    const double nO = minimum > oxygen ? minimum : oxygen;
+    *source = nC / nO > 1.0 ? DUSTLIB_AGB_C_RICH : DUSTLIB_AGB_O_RICH;
+    return DUSTLIB_OK;
+}
+
 DustLibStatus DustLibTryCondense(const DustLibModel *model, DustLibSource source,
     size_t element_index, const double *ejecta, double *solid)
 {

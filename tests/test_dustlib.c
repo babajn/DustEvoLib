@@ -459,6 +459,58 @@ static void CheckAsuraClassifiedEjecta(void)
     DustLibFree(model);
 }
 
+static void CheckAgbEjectaClassifier(void)
+{
+    DustLibRunParams params = MakeParameters(DUSTLIB_STANDARD, true, true);
+    double mapped_weights[ELEMENTS];
+    memcpy(mapped_weights, weights, sizeof(mapped_weights));
+    mapped_weights[N] = 2.0;
+    mapped_weights[NE] = 8.0;
+    params.elements.index_by_role[DUSTLIB_ROLE_C] = N;
+    params.elements.index_by_role[DUSTLIB_ROLE_O] = NE;
+    params.elements.atomic_weights = mapped_weights;
+    DustLibModel *model;
+    RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize mapped AGB classifier");
+
+    const struct {
+        const char *name;
+        double carbon;
+        double oxygen;
+        DustLibSource expected;
+    } cases[] = {
+        {"zero ejecta", 0.0, 0.0, DUSTLIB_AGB_O_RICH},
+        {"negative zero ejecta", -0.0, -0.0, DUSTLIB_AGB_O_RICH},
+        {"equal floored counts", 2.0e-20, 0.0, DUSTLIB_AGB_O_RICH},
+        {"nextafter above count floor", nextafter(2.0e-20, INFINITY), 0.0, DUSTLIB_AGB_C_RICH},
+        {"finite carbon and zero oxygen", 2.0, 0.0, DUSTLIB_AGB_C_RICH},
+        {"finite carbon and negative oxygen", 2.0, -8.0, DUSTLIB_AGB_C_RICH},
+        {"negative carbon and zero oxygen", -2.0, 0.0, DUSTLIB_AGB_O_RICH},
+        {"nextafter below equal counts", nextafter(2.0, -INFINITY), 8.0, DUSTLIB_AGB_O_RICH},
+        {"equal counts", 2.0, 8.0, DUSTLIB_AGB_O_RICH},
+        {"nextafter above equal counts", nextafter(2.0, INFINITY), 8.0, DUSTLIB_AGB_C_RICH},
+        {"NaN carbon", NAN, 0.0, DUSTLIB_AGB_O_RICH},
+        {"NaN oxygen", 2.0, NAN, DUSTLIB_AGB_O_RICH},
+        {"positive infinite carbon", INFINITY, 8.0, DUSTLIB_AGB_C_RICH},
+        {"positive infinite oxygen", 2.0, INFINITY, DUSTLIB_AGB_O_RICH},
+        {"two positive infinite counts", INFINITY, INFINITY, DUSTLIB_AGB_O_RICH},
+        {"negative infinite oxygen", 2.0, -INFINITY, DUSTLIB_AGB_C_RICH},
+    };
+    for (size_t i = 0; i < LENGTH(cases); ++i) {
+        double ejecta[ELEMENTS] = {[C] = 1024.0, [N] = cases[i].carbon, [NE] = cases[i].oxygen};
+        DustLibSource source = DUSTLIB_SNII;
+        RequireStatus(DustLibTryClassifyAGBEjecta(model, ejecta, &source), DUSTLIB_OK, cases[i].name);
+        RequireBits(source, cases[i].expected, cases[i].name);
+    }
+
+    const double ejecta[ELEMENTS] = {0};
+    DustLibSource source = DUSTLIB_SNII;
+    RequireStatus(DustLibTryClassifyAGBEjecta(NULL, ejecta, &source), DUSTLIB_INVALID_INPUT, "missing model");
+    RequireStatus(DustLibTryClassifyAGBEjecta(model, NULL, &source), DUSTLIB_INVALID_INPUT, "missing ejecta");
+    RequireStatus(DustLibTryClassifyAGBEjecta(model, ejecta, NULL), DUSTLIB_INVALID_INPUT, "missing source");
+    RequireBits(source, DUSTLIB_SNII, "AGB classification errors leave source untouched");
+    DustLibFree(model);
+}
+
 int main(int argc, char *argv[])
 {
     if (argc > 2 || (argc == 2 && strcmp(argv[1], "--trace") != 0)) {
@@ -495,6 +547,8 @@ int main(int argc, char *argv[])
     CheckCarbonRichCondensation();
     test_suite = "asura-classified-ejecta";
     CheckAsuraClassifiedEjecta();
+    test_suite = "agb-ejecta-classifier";
+    CheckAgbEjectaClassifier();
     if (!trace_results)
         printf("%zu exact numerical comparisons passed\n", bit_checks);
     return EXIT_SUCCESS;

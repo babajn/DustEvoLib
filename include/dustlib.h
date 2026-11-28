@@ -115,6 +115,12 @@ DustLibStatus DustLibTryDestructionRate(const DustLibModel *model,
     double solid_msun_pc2, double ism_msun_pc2, double sn_pc2_yr,
     double metallicity_over_solar, double *rate);
 
+/* Use unweighted AGB ejecta in the caller's mass unit with the ASURA
+ * 1e-20 number-count floor. A C/O ratio greater than 1 is carbon-rich.
+ * Other ratios, including NaN, are oxygen-rich. */
+DustLibStatus DustLibTryClassifyAGBEjecta(const DustLibModel *model,
+    const double *ejecta, DustLibSource *source);
+
 /* Ejecta and result use the same mass unit. The array follows the configured element layout. */
 DustLibStatus DustLibTryCondense(const DustLibModel *model, DustLibSource source,
     size_t element_index, const double *ejecta, double *solid);
