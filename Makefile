@@ -35,7 +35,10 @@ $(BUILD_DIR)/dustlib.o: src/dustlib.c src/dustlib_internal.h include/dustlib.h M
 $(BUILD_DIR)/legacy.o: src/legacy.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/libdustlib.a: $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/legacy.o
+$(BUILD_DIR)/accretion.o: src/accretion.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
+	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
+
+$(BUILD_DIR)/libdustlib.a: $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/legacy.o $(BUILD_DIR)/accretion.o
 	$(AR) rcs $@ $^
 
 $(BUILD_DIR)/legacy_oracle.o: tests/legacy_oracle.c tests/legacy_oracle.h Makefile $(CONFIGURATION)
@@ -48,4 +51,4 @@ check: $(BUILD_DIR)/test_dustlib
 	$(BUILD_DIR)/test_dustlib
 
 clean:
-	rm -f $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/legacy.o $(BUILD_DIR)/legacy_oracle.o $(BUILD_DIR)/libdustlib.a $(BUILD_DIR)/test_dustlib $(CONFIGURATION)
+	rm -f $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/legacy.o $(BUILD_DIR)/accretion.o $(BUILD_DIR)/legacy_oracle.o $(BUILD_DIR)/libdustlib.a $(BUILD_DIR)/test_dustlib $(CONFIGURATION)

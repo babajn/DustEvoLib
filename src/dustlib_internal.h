@@ -22,6 +22,8 @@ static inline bool DustLibUsesColdFraction(const DustLibModel *model)
 double DustLibLegacyAccretionTimescale(const DustLibModel *model, const DustLibAccretionInput *input);
 double DustLibLegacyGrowthRate(const DustLibModel *model, const DustLibAccretionInput *input,
     double total, double solid);
+void DustLibStandardAccretionIncrements(const DustLibModel *model, double time, double dt,
+    const double *total, const double *solid, double *increments, DustLibAccretionDiagnostics *diagnostics);
 double DustLibLegacyDestructionFraction(const DustLibModel *model, double gas_mass, double metallicity);
 double DustLibLegacyDestructionDiagnostic(const DustLibModel *model, double gas_mass,
     double metallicity, double sn_equivalent);

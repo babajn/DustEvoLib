@@ -57,6 +57,9 @@ typedef enum {
     DUSTLIB_GROWTH_COLD_FRACTION
 } DustLibGrowthMode;
 
+/* 1 - 10^(-0.213) from the reference carbon depletion. */
+#define DUSTLIB_DEFAULT_CARBON_MAX_FRACTION 0.38764960827522654
+
 typedef struct {
     bool metal_dependent_accretion;
     bool metal_dependent_sn_destruction;
@@ -70,7 +73,17 @@ typedef struct {
     /* Standard profile only. Cold-fraction growth uses n=100 cm^-3 and T=50 K. */
     DustLibGrowthMode growth_mode;
     double cold_gas_fraction;
+    double carbon_max_fraction;
 } DustLibLocalParams;
+
+typedef struct {
+    /* Masks use (1u << DustLibElementRole). */
+    unsigned individual_cap_roles;
+    unsigned oxygen_limited_roles;
+    unsigned overtotal_roles;
+    /* Counts all configured elements, including those outside the masks. */
+    size_t overtotal_count;
+} DustLibAccretionDiagnostics;
 
 typedef struct {
     DustLibProfile profile;
@@ -105,6 +118,13 @@ DustLibStatus DustLibTryAccretionTimescale(const DustLibModel *model,
 /* Both element quantities must use the same mass or surface density unit. Rates are per year. */
 DustLibStatus DustLibTryAccretionGrowthRate(const DustLibModel *model,
     const DustLibAccretionInput *input, double total_element, double solid_element, double *rate);
+/* Standard profile only. All arrays use the configured element layout and a
+ * common mass unit. The nonnegative increments are for a step in years.
+ * Diagnostics may be NULL. Overtotal inputs receive zero growth and are
+ * counted even at zero dt. Outputs are untouched on error. */
+DustLibStatus DustLibTryAccretionIncrements(const DustLibModel *model,
+    const DustLibAccretionInput *input, double dt_years, const double *total,
+    const double *solid, double *increment, DustLibAccretionDiagnostics *diagnostics);
 /* Local SN destruction uses an event coefficient and a separate legacy diagnostic. */
 DustLibStatus DustLibTryDestructionFractionPerEvent(const DustLibModel *model,
     double gas_mass_msun, double metallicity, double *fraction);

@@ -511,6 +511,185 @@ static void CheckAgbEjectaClassifier(void)
     DustLibFree(model);
 }
 
+static double TestOxygenDemand(const double *increment)
+{
+    return 16.0 * (0.0 + increment[MG] / weights[MG] + increment[SI] / weights[SI] +
+        increment[S] / weights[S] + increment[CA] / weights[CA] + increment[FE] / weights[FE]);
+}
+
+static void RequireBoundedIncrements(const double *total, const double *solid, const double *increment)
+{
+    for (size_t i = 0; i < ELEMENTS; ++i) {
+        if (!isfinite(increment[i]) || increment[i] < 0.0 ||
+            (solid[i] <= total[i] ? solid[i] + increment[i] > total[i] : increment[i] != 0.0)) {
+            fprintf(stderr, "increment at %zu violates mass bound: %a + %a, total %a\n",
+                i, solid[i], increment[i], total[i]);
+            exit(EXIT_FAILURE);
+        }
+    }
+}
+
+static void CheckOxygenCoupling(void)
+{
+    DustLibRunParams params = MakeParameters(DUSTLIB_STANDARD, true, true);
+    RequireBits(params.local.carbon_max_fraction, 0x1.8cf404d765b14p-2, "reference carbon maximum");
+    const DustLibAccretionInput local_input = {100.0, 50.0, solar, NAN};
+    const DustLibAccretionInput cold_input = {NAN, NAN, NAN, 1.0};
+    const double dt = 1.0e6;
+    const unsigned all_refractory = (1u << DUSTLIB_ROLE_MG) | (1u << DUSTLIB_ROLE_SI) |
+        (1u << DUSTLIB_ROLE_S) | (1u << DUSTLIB_ROLE_CA) | (1u << DUSTLIB_ROLE_FE);
+    const double solid[ELEMENTS] = {[C] = 0.1, [MG] = 0.15, [SI] = 0.2, [S] = 0.25, [CA] = 0.3, [FE] = 0.35};
+    for (int mode = DUSTLIB_GROWTH_LOCAL_THRESHOLDS; mode <= DUSTLIB_GROWTH_COLD_FRACTION; ++mode) {
+        DustLibLocalParams local = params.local;
+        local.growth_mode = (DustLibGrowthMode)mode;
+        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "set coupled growth mode");
+        DustLibModel *model;
+        RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize coupled growth");
+        const bool cold = mode == DUSTLIB_GROWTH_COLD_FRACTION;
+        const DustLibAccretionInput *input = cold ? &cold_input : &local_input;
+        double total[ELEMENTS] = {[C] = 1.0, [O] = 5.0, [MG] = 1.0, [SI] = 1.0, [S] = 1.0, [CA] = 1.0, [FE] = 1.0};
+        double unlimited[ELEMENTS], increment[ELEMENTS];
+        DustLibAccretionDiagnostics diagnostics;
+        RequireStatus(DustLibTryAccretionIncrements(model, input, dt, total, solid, unlimited, &diagnostics),
+            DUSTLIB_OK, "ample oxygen growth");
+        RequireBoundedIncrements(total, solid, unlimited);
+        RequireBits(diagnostics.individual_cap_roles | diagnostics.oxygen_limited_roles | diagnostics.overtotal_roles,
+            0.0, "ample oxygen has no diagnostics");
+        for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role) {
+            const size_t index = roles[role];
+            double rate;
+            RequireStatus(DustLibTryAccretionGrowthRate(model, input, total[index], solid[index], &rate),
+                DUSTLIB_OK, "refractory scalar oracle");
+            RequireBits(unlimited[index], rate * dt, "refractory Euler proposals");
+        }
+        RequireBits(unlimited[O], TestOxygenDemand(unlimited), "oxygen grows from zero seed");
+        const double carbon_depletion = 1.0 - solid[C] / (local.carbon_max_fraction * total[C]);
+        const double carbon_rate = cold ? 0.1 * carbon_depletion * solid[C] / 2.0e7 :
+            solid[C] * (carbon_depletion / 2.0e7);
+        RequireBits(unlimited[C], carbon_rate * dt, "carbon uses its own bound for depletion");
+
+        total[O] = 0.5 * unlimited[O];
+        RequireStatus(DustLibTryAccretionIncrements(model, input, dt, total, solid, increment, &diagnostics),
+            DUSTLIB_OK, "half oxygen inventory");
+        RequireBoundedIncrements(total, solid, increment);
+        RequireBits(diagnostics.oxygen_limited_roles, all_refractory, "all refractory roles are oxygen limited");
+        for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role)
+            RequireBits(increment[roles[role]], 0.5 * unlimited[roles[role]], "shared half-oxygen factor");
+        RequireBits(increment[O], TestOxygenDemand(increment), "scaled stoichiometric demand");
+        RequireBits(increment[C], unlimited[C], "carbon is independent of oxygen");
+
+        total[O] = 0.0;
+        RequireStatus(DustLibTryAccretionIncrements(model, input, dt, total, solid, increment, &diagnostics),
+            DUSTLIB_OK, "no available oxygen");
+        RequireBits(diagnostics.oxygen_limited_roles, all_refractory, "no oxygen suppresses all refractory growth");
+        for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role)
+            RequireBits(increment[roles[role]], 0.0, "no oxygen refractory increment");
+        RequireBits(increment[O], 0.0, "no oxygen increment");
+        RequireBits(increment[C], unlimited[C], "carbon grows independently with zero oxygen");
+        DustLibFree(model);
+    }
+}
+
+static void CheckCoupledBounds(void)
+{
+    DustLibRunParams params = MakeParameters(DUSTLIB_STANDARD, true, true);
+    DustLibModel *model;
+    RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize coupled growth bounds");
+    const DustLibAccretionInput input = {100.0, 50.0, solar, NAN};
+    double total[ELEMENTS] = {[C] = 1.0, [O] = 10.0, [MG] = 0x1.7f5e9fe46d36bp+0, [SI] = 1.0};
+    double solid[ELEMENTS] = {[C] = 0.3, [MG] = 0x1.86ac7ed98dbdep-2};
+    double step[ELEMENTS];
+    DustLibAccretionDiagnostics diagnostics;
+    RequireStatus(DustLibTryAccretionIncrements(model, &input, 1.0e8, total, solid, step, &diagnostics),
+        DUSTLIB_OK, "100 Myr step growth");
+    RequireBoundedIncrements(total, solid, step);
+    RequireBits(step[MG], 0x1.1db3802e09c73p+0, "Mg rounded residual corrected by one ULP");
+    RequireBits(solid[C] + step[C], DUSTLIB_DEFAULT_CARBON_MAX_FRACTION, "100 Myr step reaches carbon bound");
+    RequireBits(step[SI], 0.0, "unseeded refractory has zero growth");
+    RequireBits(step[S], 0.0, "zero total has zero growth");
+    RequireBits(diagnostics.individual_cap_roles,
+        (1u << DUSTLIB_ROLE_C) | (1u << DUSTLIB_ROLE_MG), "carbon and Mg individually capped");
+
+    solid[C] = 0.5;
+    solid[MG] = total[MG] * 2.0;
+    solid[H] = 1.0;
+    RequireStatus(DustLibTryAccretionIncrements(model, &input, 1.0e8, total, solid, step, &diagnostics),
+        DUSTLIB_OK, "above carbon bound and overtotal inputs");
+    RequireBits(step[C], 0.0, "already above carbon bound does not lose mass");
+    RequireBits(step[MG], 0.0, "overtotal Mg has zero growth");
+    RequireBits(diagnostics.individual_cap_roles, 1u << DUSTLIB_ROLE_C, "above carbon bound is an individual cap");
+    RequireBits(diagnostics.overtotal_roles, 1u << DUSTLIB_ROLE_MG, "overtotal tracked role mask");
+    RequireBits(diagnostics.overtotal_count, 2.0, "overtotal count includes untracked species");
+
+    RequireStatus(DustLibTryAccretionIncrements(model, &input, 0.0, total, solid, step, &diagnostics),
+        DUSTLIB_OK, "zero time step");
+    RequireBits(step[C], 0.0, "zero time step increment");
+    RequireBits(diagnostics.individual_cap_roles, 0.0, "zero time step has no accretion cap");
+    RequireBits(diagnostics.overtotal_count, 2.0, "zero time step still reports overtotal input");
+
+    const DustLibAccretionInput inactive = {5.0, 50.0, solar, NAN};
+    solid[MG] = 0.5;
+    RequireStatus(DustLibTryAccretionIncrements(model, &inactive, DBL_MAX, total, solid, step, NULL),
+        DUSTLIB_OK, "subthreshold finite step");
+    RequireBits(step[MG], 0.0, "threshold disables growth even at huge dt");
+
+    step[C] = 15.0;
+    diagnostics.overtotal_count = 7;
+    RequireStatus(DustLibTryAccretionIncrements(model, &input, -1.0, total, solid, step, &diagnostics),
+        DUSTLIB_INVALID_INPUT, "reject negative dt");
+    RequireStatus(DustLibTryAccretionIncrements(model, &input, NAN, total, solid, step, &diagnostics),
+        DUSTLIB_INVALID_INPUT, "reject NaN dt");
+    solid[SI] = -0.1;
+    RequireStatus(DustLibTryAccretionIncrements(model, &input, 1.0, total, solid, step, &diagnostics),
+        DUSTLIB_INVALID_INPUT, "reject negative solid mass");
+    solid[SI] = 0.0;
+    total[H] = NAN;
+    RequireStatus(DustLibTryAccretionIncrements(model, &input, 1.0, total, solid, step, &diagnostics),
+        DUSTLIB_INVALID_INPUT, "reject NaN untracked total mass");
+    RequireBits(step[C], 15.0, "invalid input leaves increments untouched");
+    RequireBits(diagnostics.overtotal_count, 7.0, "invalid input leaves diagnostics untouched");
+    DustLibFree(model);
+}
+
+static void CheckLargeCoupledIncrements(void)
+{
+    DustLibRunParams params = MakeParameters(DUSTLIB_STANDARD, true, false);
+    DustLibModel *model;
+    RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize huge-step case");
+    const DustLibAccretionInput input = {100.0, 50.0, NAN, NAN};
+    double total[ELEMENTS] = {[O] = DBL_MAX, [MG] = DBL_MAX, [SI] = DBL_MAX,
+        [S] = DBL_MAX, [CA] = DBL_MAX, [FE] = DBL_MAX};
+    double solid[ELEMENTS] = {[MG] = DBL_MAX / 4, [SI] = DBL_MAX / 4,
+        [S] = DBL_MAX / 4, [CA] = DBL_MAX / 4, [FE] = DBL_MAX / 4};
+    double step[ELEMENTS];
+    DustLibAccretionDiagnostics diagnostics;
+    RequireStatus(DustLibTryAccretionIncrements(model, &input, DBL_MAX, total, solid, step, &diagnostics),
+        DUSTLIB_OK, "overflowing oxygen demand and Euler proposals");
+    RequireBoundedIncrements(total, solid, step);
+    long double demand = 0.0L;
+    for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role) {
+        const size_t index = roles[role];
+        RequireBits(step[index], step[MG], "overflow branch shares oxygen scale");
+        demand += (long double)step[index] / weights[index];
+    }
+    if (step[O] <= 0.0 || step[MG] <= 0.0 || fabsl(demand * 16.0L / step[O] - 1.0L) > 8.0L * DBL_EPSILON) {
+        fputs("overflow branch violated stoichiometry\n", stderr);
+        exit(EXIT_FAILURE);
+    }
+    DustLibFree(model);
+
+    DustLibLocalParams local = params.local;
+    local.accretion_timescale_yr = 0x1p-100;
+    RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "set short accretion time");
+    RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize short-time case");
+    for (size_t role = DUSTLIB_ROLE_SI; role <= DUSTLIB_ROLE_FE; ++role)
+        solid[roles[role]] = 0.0;
+    RequireStatus(DustLibTryAccretionIncrements(model, &input, 0x1p-100, total, solid, step, NULL),
+        DUSTLIB_OK, "overflowing rate with representable Euler proposal");
+    RequireBits(step[MG], solid[MG] * 0.75, "scale an overflowing rate before the time step");
+    DustLibFree(model);
+}
+
 int main(int argc, char *argv[])
 {
     if (argc > 2 || (argc == 2 && strcmp(argv[1], "--trace") != 0)) {
@@ -549,6 +728,12 @@ int main(int argc, char *argv[])
     CheckAsuraClassifiedEjecta();
     test_suite = "agb-ejecta-classifier";
     CheckAgbEjectaClassifier();
+    test_suite = "oxygen-coupled-growth";
+    CheckOxygenCoupling();
+    test_suite = "coupled-growth-bounds";
+    CheckCoupledBounds();
+    test_suite = "large-coupled-growth";
+    CheckLargeCoupledIncrements();
     if (!trace_results)
         printf("%zu exact numerical comparisons passed\n", bit_checks);
     return EXIT_SUCCESS;

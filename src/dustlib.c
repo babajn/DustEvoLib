@@ -17,6 +17,7 @@ static const DustLibLocalParams default_local = {
     .sn_ambient_density_cm3 = 1.0,
     .growth_mode = DUSTLIB_GROWTH_LOCAL_THRESHOLDS,
     .cold_gas_fraction = 0.1,
+    .carbon_max_fraction = DUSTLIB_DEFAULT_CARBON_MAX_FRACTION,
 };
 
 static bool FiniteNonnegative(double value)
@@ -67,6 +68,7 @@ static bool ValidLocal(const DustLibLocalParams *local, DustLibProfile profile)
         FinitePositive(local->sn_reference_energy_erg) &&
         (profile != DUSTLIB_STANDARD ||
          (ValidGrowth(local) &&
+          FiniteNonnegative(local->carbon_max_fraction) && local->carbon_max_fraction <= 1.0 &&
           (!local->metal_dependent_sn_destruction || FinitePositive(local->sn_ambient_density_cm3))));
 }
 
@@ -198,6 +200,56 @@ DustLibStatus DustLibTryAccretionGrowthRate(const DustLibModel *model,
         return DUSTLIB_INVALID_INPUT;
     double value = model->enabled ? DustLibLegacyGrowthRate(model, input, total_element, solid_element) : 0.0;
     return StoreResult(rate, value, false);
+}
+
+DustLibStatus DustLibTryAccretionIncrements(const DustLibModel *model,
+    const DustLibAccretionInput *input, double dt_years, const double *total,
+    const double *solid, double *increment, DustLibAccretionDiagnostics *diagnostics)
+{
+    if (!model || model->profile != DUSTLIB_STANDARD || !total || !solid || !increment ||
+        !FiniteNonnegative(dt_years) || !ValidAccretionInput(model, input))
+        return DUSTLIB_INVALID_INPUT;
+    const bool cold = DustLibUsesColdFraction(model);
+    bool metal_available = true;
+    if (model->local.metal_dependent_accretion) {
+        const double metallicity = cold ? input->metallicity_over_solar : input->metallicity;
+        if (metallicity < 0.0)
+            return DUSTLIB_INVALID_INPUT;
+        metal_available = metallicity > 0.0;
+    }
+
+    DustLibAccretionDiagnostics report = {0};
+    double role_increment[DUSTLIB_ROLE_COUNT] = {0};
+    for (size_t index = 0; index < model->element_count; ++index) {
+        if (!FiniteNonnegative(solid[index]) || !FiniteNonnegative(total[index]))
+            return DUSTLIB_INVALID_INPUT;
+        if (solid[index] > total[index])
+            ++report.overtotal_count;
+    }
+    for (size_t role = 0; role < DUSTLIB_ROLE_COUNT; ++role) {
+        const size_t index = model->index_by_role[role];
+        if (solid[index] > total[index])
+            report.overtotal_roles |= 1u << role;
+    }
+
+    const bool eligible = cold ? model->local.cold_gas_fraction > 0.0 :
+        input->density_cm3 >= model->local.accretion_min_density_cm3 &&
+        input->temperature_K <= model->local.accretion_max_temperature_K;
+    if (model->enabled && dt_years > 0.0 && eligible && metal_available) {
+        const double time = DustLibLegacyAccretionTimescale(model, input);
+        if (!(time >= 0.0))
+            return DUSTLIB_INVALID_RESULT;
+        if (time != INFINITY)
+            DustLibStandardAccretionIncrements(model, time, dt_years, total, solid, role_increment, &report);
+    }
+
+    for (size_t index = 0; index < model->element_count; ++index)
+        increment[index] = 0.0;
+    for (size_t role = 0; role < DUSTLIB_ROLE_COUNT; ++role)
+        increment[model->index_by_role[role]] = role_increment[role];
+    if (diagnostics)
+        *diagnostics = report;
+    return DUSTLIB_OK;
 }
 
 static bool ValidLocalDestructionInput(const DustLibModel *model, double gas_mass, double metallicity)
