@@ -33,10 +33,21 @@ double DustLibLegacyGrowthRate(const DustLibModel *model, const DustLibAccretion
     return solid * ((available > 0.0 ? available : 0.0) / time);
 }
 
+/* Asano et al. (2013), eq. (14). Number density in cm^-3, mass in solar masses. */
+static double AsanoSweptMass(double density_cm3, double metallicity_over_solar)
+{
+    const double sweep_factor = pow(metallicity_over_solar + 0.039, -0.289);
+    return 1535.0 * pow(density_cm3, -0.202) * sweep_factor;
+}
+
 static double LocalSweptMass(const DustLibModel *model, double metallicity)
 {
-    if (model->local.metal_dependent_sn_destruction)
-        return 1535.0 * pow(metallicity / model->solar_metal_mass_fraction + 0.39, -0.289);
+    if (model->local.metal_dependent_sn_destruction) {
+        const double metallicity_over_solar = metallicity / model->solar_metal_mass_fraction;
+        if (model->profile == DUSTLIB_STANDARD)
+            return AsanoSweptMass(model->local.sn_ambient_density_cm3, metallicity_over_solar);
+        return 1535.0 * pow(metallicity_over_solar + 0.39, -0.289);
+    }
 
     const double energy51 = 1.0e-51 * model->local.sn_reference_energy_erg;
     const double velocity = 200.0 * pow(0.25, 0.1429) * pow(energy51, 0.0714);
@@ -69,8 +80,7 @@ double DustLibLegacyDestructionDiagnostic(const DustLibModel *model, double gas_
 
 double DustLibLegacyDestructionRate(double solid, double ism, double sn_rate, double metallicity_over_solar)
 {
-    const double sweep_factor = pow(metallicity_over_solar + 0.039, -0.289);
-    const double swept_mass = 1535.0 * pow(1.0, -0.202) * sweep_factor;
+    const double swept_mass = AsanoSweptMass(1.0, metallicity_over_solar);
     const double time = ism / (0.1 * swept_mass * sn_rate);
     return solid / time;
 }

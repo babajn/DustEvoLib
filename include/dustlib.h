@@ -60,6 +60,8 @@ typedef struct {
     double accretion_timescale_yr;
     double sn_destruction_efficiency;
     double sn_reference_energy_erg;
+    /* Ambient number density for standard metal-dependent SN destruction. */
+    double sn_ambient_density_cm3;
 } DustLibLocalParams;
 
 typedef struct {
@@ -95,7 +97,7 @@ DustLibStatus DustLibTryAccretionTimescale(const DustLibModel *model,
 /* Both element quantities must use the same mass or surface density unit. Rates are per year. */
 DustLibStatus DustLibTryAccretionGrowthRate(const DustLibModel *model,
     const DustLibAccretionInput *input, double total_element, double solid_element, double *rate);
-/* Local (ASURA) SN destruction uses an event coefficient and a separate legacy diagnostic. */
+/* Local SN destruction uses an event coefficient and a separate legacy diagnostic. */
 DustLibStatus DustLibTryDestructionFractionPerEvent(const DustLibModel *model,
     double gas_mass_msun, double metallicity, double *fraction);
 DustLibStatus DustLibTryDestructionTimescaleDiagnostic(const DustLibModel *model,

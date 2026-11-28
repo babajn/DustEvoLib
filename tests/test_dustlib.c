@@ -54,7 +54,7 @@ static DustLibRunParams MakeParameters(DustLibProfile profile, bool enabled, boo
     RequireStatus(DustLibSetRunParamProfile(&params, profile), DUSTLIB_OK, "profile");
     RequireStatus(DustLibSetRunParamEnabled(&params, enabled), DUSTLIB_OK, "enabled");
     RequireStatus(DustLibSetRunParamElements(&params, &elements), DUSTLIB_OK, "layout");
-    if (profile == DUSTLIB_ASURA_LEGACY && !dependent) {
+    if (profile != DUSTLIB_ONE_ZONE_LEGACY && !dependent) {
         DustLibLocalParams local = params.local;
         local.metal_dependent_accretion = false;
         local.metal_dependent_sn_destruction = false;
@@ -64,9 +64,9 @@ static DustLibRunParams MakeParameters(DustLibProfile profile, bool enabled, boo
     return params;
 }
 
-static void CheckLocal(bool dependent)
+static void CheckLocal(DustLibProfile profile, bool dependent)
 {
-    DustLibRunParams params = MakeParameters(DUSTLIB_ASURA_LEGACY, true, dependent);
+    DustLibRunParams params = MakeParameters(profile, true, dependent);
     DustLibModel *model;
     RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize local");
     const double densities[] = {0.0, 9.5, 10.0, 19.31, 34.27, 100.0, 1073.91};
@@ -207,7 +207,7 @@ static void CheckValidation(void)
     DustLibElementLayout invalid = params.elements;
     invalid.index_by_role[DUSTLIB_ROLE_O] = C;
     RequireStatus(DustLibSetRunParamElements(&params, &invalid), DUSTLIB_INVALID_INPUT, "duplicate element role");
-    RequireStatus(DustLibSetRunParamProfile(&params, DUSTLIB_STANDARD), DUSTLIB_INITIALIZATION_FAILED, "reserved profile");
+    RequireStatus(DustLibSetRunParamProfile(&params, (DustLibProfile)-1), DUSTLIB_INVALID_INPUT, "unrecognized profile");
 
     double local_weights[ELEMENTS];
     memcpy(local_weights, weights, sizeof(weights));
@@ -249,6 +249,78 @@ static void CheckValidation(void)
     DustLibFree(model);
 }
 
+static void CheckStandardSweptMass(void)
+{
+    DustLibRunParams params = MakeParameters(DUSTLIB_STANDARD, true, true);
+    RequireBits(params.local.sn_ambient_density_cm3, 1.0, "standard ambient density default");
+    DustLibLocalParams local = params.local;
+    local.sn_destruction_efficiency = 1.0;
+    RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "standard local settings");
+    DustLibModel *standard;
+    RequireStatus(DustLibInitialize(&params, &standard), DUSTLIB_OK, "initialize standard");
+
+    DustLibRunParams one_zone_params = MakeParameters(DUSTLIB_ONE_ZONE_LEGACY, true, true);
+    DustLibModel *one_zone;
+    RequireStatus(DustLibInitialize(&one_zone_params, &one_zone), DUSTLIB_OK, "initialize one-zone");
+    const double metallicities[] = {0.0, 0.1, 1.0};
+    const double rounded_masses[] = {3920.04, 2715.05, 1518.12};
+    // An unsaturated power-of-two gas mass and unit efficiency let us recover
+    // the swept mass from the per-event coefficient with no rounding.
+    const double gas_mass = 8192.0;
+    const double solid_density = 0.7;
+    const double gas_density = 37.23;
+    const double sn_rate = 2.3e-11;
+    const double sn_equivalent = 2.0;
+    for (size_t i = 0; i < LENGTH(metallicities); ++i) {
+        const double z_solar = metallicities[i];
+        double fraction;
+        RequireStatus(DustLibTryDestructionFractionPerEvent(standard, gas_mass, z_solar * solar, &fraction),
+            DUSTLIB_OK, "standard per-event destruction");
+        const double swept_mass = gas_mass * fraction;
+        const double expected_mass = 1535.0 * pow(z_solar + 0.039, -0.289);
+        RequireBits(swept_mass, expected_mass, "standard n=1 swept mass bits");
+        RequireBits(round(swept_mass * 100.0) / 100.0, rounded_masses[i], "standard swept mass rounded");
+
+        double rate;
+        RequireStatus(DustLibTryDestructionRate(one_zone, solid_density, gas_density, sn_rate, z_solar, &rate),
+            DUSTLIB_OK, "one-zone rate at n=1");
+        RequireBits(rate, solid_density / (gas_density / (0.1 * swept_mass * sn_rate)),
+            "one-zone rate uses the standard n=1 mass bits");
+
+        double time;
+        RequireStatus(DustLibTryDestructionTimescaleDiagnostic(standard, gas_mass, z_solar * solar, sn_equivalent, &time),
+            DUSTLIB_OK, "standard destruction diagnostic");
+        RequireBits(time, gas_mass / (fraction * swept_mass * sn_equivalent), "standard diagnostic uses swept mass");
+    }
+    DustLibFree(one_zone);
+    DustLibFree(standard);
+
+    const double invalid_densities[] = {0.0, -1.0, INFINITY, NAN};
+    for (size_t i = 0; i < LENGTH(invalid_densities); ++i) {
+        local.sn_ambient_density_cm3 = invalid_densities[i];
+        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_INVALID_INPUT,
+            "standard rejects invalid ambient density");
+    }
+    local.sn_ambient_density_cm3 = 0.25;
+    RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "standard ambient density override");
+    RequireStatus(DustLibInitialize(&params, &standard), DUSTLIB_OK, "initialize with ambient density override");
+    double fraction;
+    RequireStatus(DustLibTryDestructionFractionPerEvent(standard, gas_mass, solar, &fraction), DUSTLIB_OK,
+        "standard destruction with ambient density override");
+    RequireBits(gas_mass * fraction, 1535.0 * pow(0.25, -0.202) * pow(1.039, -0.289),
+        "standard non-unit density swept mass");
+
+    const DustLibAccretionInput input = {100.0, 50.0, solar, NAN};
+    double time;
+    RequireStatus(DustLibTryAccretionTimescale(standard, &input, &time), DUSTLIB_OK, "standard local accretion time");
+    RequireBits(time, 2.0e7, "standard retains local accretion time");
+    double rate;
+    RequireStatus(DustLibTryAccretionGrowthRate(standard, &input, 2.0, 1.0, &rate), DUSTLIB_OK,
+        "standard local growth");
+    RequireBits(rate, 0.5 / 2.0e7, "standard retains local growth");
+    DustLibFree(standard);
+}
+
 int main(int argc, char *argv[])
 {
     if (argc > 2 || (argc == 2 && strcmp(argv[1], "--trace") != 0)) {
@@ -260,9 +332,9 @@ int main(int argc, char *argv[])
         puts("suite\tcheck\ttype\tresult");
 
     test_suite = "asura-metal-dependent";
-    CheckLocal(true);
+    CheckLocal(DUSTLIB_ASURA_LEGACY, true);
     test_suite = "asura-metal-independent";
-    CheckLocal(false);
+    CheckLocal(DUSTLIB_ASURA_LEGACY, false);
     test_suite = "one-zone";
     CheckOneZone();
     test_suite = "asura-condensation";
@@ -271,6 +343,12 @@ int main(int argc, char *argv[])
     CheckCondensation(DUSTLIB_ONE_ZONE_LEGACY);
     test_suite = "validation";
     CheckValidation();
+    test_suite = "standard-swept-mass";
+    CheckStandardSweptMass();
+    test_suite = "standard-metal-independent";
+    CheckLocal(DUSTLIB_STANDARD, false);
+    test_suite = "standard-condensation";
+    CheckCondensation(DUSTLIB_STANDARD);
     if (!trace_results)
         printf("%zu exact numerical comparisons passed\n", bit_checks);
     return EXIT_SUCCESS;

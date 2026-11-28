@@ -14,6 +14,7 @@ static const DustLibLocalParams default_local = {
     .accretion_timescale_yr = 2.0e7,
     .sn_destruction_efficiency = 0.1,
     .sn_reference_energy_erg = 1.0e51,
+    .sn_ambient_density_cm3 = 1.0,
 };
 
 static bool FiniteNonnegative(double value)
@@ -44,21 +45,25 @@ static bool ValidLayout(const DustLibElementLayout *layout)
     return true;
 }
 
-static bool ValidLocal(const DustLibLocalParams *local)
+static bool ValidProfile(DustLibProfile profile)
+{
+    return profile == DUSTLIB_ASURA_LEGACY || profile == DUSTLIB_ONE_ZONE_LEGACY || profile == DUSTLIB_STANDARD;
+}
+
+static bool ValidLocal(const DustLibLocalParams *local, DustLibProfile profile)
 {
     return local && FiniteNonnegative(local->accretion_min_density_cm3) &&
         FiniteNonnegative(local->accretion_max_temperature_K) && FinitePositive(local->accretion_timescale_yr) &&
         FiniteNonnegative(local->sn_destruction_efficiency) && local->sn_destruction_efficiency <= 1.0 &&
-        FinitePositive(local->sn_reference_energy_erg);
+        FinitePositive(local->sn_reference_energy_erg) &&
+        (profile != DUSTLIB_STANDARD || !local->metal_dependent_sn_destruction ||
+         FinitePositive(local->sn_ambient_density_cm3));
 }
 
 DustLibStatus DustLibSetRunParamProfile(DustLibRunParams *params, DustLibProfile profile)
 {
-    if (!params || (profile != DUSTLIB_ASURA_LEGACY && profile != DUSTLIB_ONE_ZONE_LEGACY &&
-                    profile != DUSTLIB_STANDARD))
+    if (!params || !ValidProfile(profile))
         return DUSTLIB_INVALID_INPUT;
-    if (profile == DUSTLIB_STANDARD)
-        return DUSTLIB_INITIALIZATION_FAILED;
 
     params->profile = profile;
     params->enabled = true;
@@ -84,7 +89,8 @@ DustLibStatus DustLibSetRunParamElements(DustLibRunParams *params, const DustLib
 
 DustLibStatus DustLibSetRunParamLocal(DustLibRunParams *params, const DustLibLocalParams *local)
 {
-    if (!params || params->profile != DUSTLIB_ASURA_LEGACY || !ValidLocal(local))
+    if (!params || !ValidProfile(params->profile) || params->profile == DUSTLIB_ONE_ZONE_LEGACY ||
+        !ValidLocal(local, params->profile))
         return DUSTLIB_INVALID_INPUT;
     params->local = *local;
     return DUSTLIB_OK;
@@ -99,7 +105,7 @@ static void InitializeProperties(DustLibModel *model)
             p->condensation_efficiency[DUSTLIB_SNII] = 0.5;
             p->condensation_efficiency[DUSTLIB_AGB_C_RICH] = 1.0;
         } else if (role == DUSTLIB_ROLE_O) {
-            if (model->profile == DUSTLIB_ASURA_LEGACY)
+            if (model->profile != DUSTLIB_ONE_ZONE_LEGACY)
                 p->condensation_efficiency[DUSTLIB_SNII] = 0.8;
         } else {
             p->condensation_efficiency[DUSTLIB_SNII] = 0.8;
@@ -113,11 +119,8 @@ DustLibStatus DustLibInitialize(const DustLibRunParams *params, DustLibModel **m
 {
     if (!params || !model)
         return DUSTLIB_INVALID_INPUT;
-    if (params->profile == DUSTLIB_STANDARD)
-        return DUSTLIB_INITIALIZATION_FAILED;
-    if ((params->profile != DUSTLIB_ASURA_LEGACY && params->profile != DUSTLIB_ONE_ZONE_LEGACY) ||
-        !ValidLayout(&params->elements) ||
-        (params->profile == DUSTLIB_ASURA_LEGACY && !ValidLocal(&params->local)))
+    if (!ValidProfile(params->profile) || !ValidLayout(&params->elements) ||
+        (params->profile != DUSTLIB_ONE_ZONE_LEGACY && !ValidLocal(&params->local, params->profile)))
         return DUSTLIB_INVALID_INPUT;
 
     DustLibModel *result = calloc(1, sizeof(*result) + params->elements.element_count * sizeof(*result->properties));
@@ -187,7 +190,7 @@ DustLibStatus DustLibTryAccretionGrowthRate(const DustLibModel *model,
 
 static bool ValidLocalDestructionInput(const DustLibModel *model, double gas_mass, double metallicity)
 {
-    return model && model->profile == DUSTLIB_ASURA_LEGACY && FiniteNonnegative(gas_mass) &&
+    return model && model->profile != DUSTLIB_ONE_ZONE_LEGACY && FiniteNonnegative(gas_mass) &&
         (!model->local.metal_dependent_sn_destruction || isfinite(metallicity));
 }
 
