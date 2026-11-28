@@ -136,8 +136,11 @@ double DustLibLegacyCondense(const DustLibModel *model, DustLibSource source,
     if (source == DUSTLIB_AGB_C_RICH) {
         if (index != carbon)
             return 0.0;
-        return efficiency[one_zone ? DUSTLIB_SNII : DUSTLIB_AGB_C_RICH] *
+        const double condensed = efficiency[one_zone ? DUSTLIB_SNII : DUSTLIB_AGB_C_RICH] *
             (ejecta[carbon] - 0.75 * ejecta[oxygen]);
+        if (model->profile == DUSTLIB_STANDARD && isfinite(condensed) && condensed <= 0.0)
+            return 0.0;
+        return condensed;
     }
     if (source == DUSTLIB_AGB_O_RICH && index == carbon)
         return 0.0;

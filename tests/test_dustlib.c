@@ -183,6 +183,8 @@ static void CheckCondensation(DustLibProfile profile)
                 }
                 if (source == DUSTLIB_AGB_C_RICH) {
                     expected = element == C ? (one_zone ? 0.5 : 1.0) * (ejecta[C] - 0.75 * ejecta[O]) : 0.0;
+                    if (profile == DUSTLIB_STANDARD && expected <= 0.0)
+                        expected = 0.0;
                 } else if (source == DUSTLIB_AGB_O_RICH && element == C) {
                     expected = 0.0;
                 } else if (element == O) {
@@ -399,6 +401,64 @@ static void CheckStandardContinuousDestruction(void)
     DustLibFree(model);
 }
 
+static void CheckCarbonRichCondensation(void)
+{
+    const DustLibProfile profiles[] = {DUSTLIB_STANDARD, DUSTLIB_ASURA_LEGACY, DUSTLIB_ONE_ZONE_LEGACY};
+    const double carbon[] = {1.0, 0.75, 0.5, -0.0};
+    const double oxygen[] = {1.0, 1.0, 1.0, 0.0};
+    for (size_t p = 0; p < LENGTH(profiles); ++p) {
+        DustLibRunParams params = MakeParameters(profiles[p], true, true);
+        DustLibModel *model;
+        RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize carbon-rich model");
+        for (size_t i = 0; i < LENGTH(carbon); ++i) {
+            double ejecta[ELEMENTS] = {[C] = carbon[i], [O] = oxygen[i]};
+            const double excess = carbon[i] - 0.75 * oxygen[i];
+            const double expected = profiles[p] == DUSTLIB_STANDARD ? (excess > 0.0 ? excess : 0.0) :
+                (profiles[p] == DUSTLIB_ONE_ZONE_LEGACY ? 0.5 : 1.0) * excess;
+            double mass;
+            RequireStatus(DustLibTryCondense(model, DUSTLIB_AGB_C_RICH, C, ejecta, &mass),
+                DUSTLIB_OK, "carbon-rich carbon condensation");
+            RequireBits(mass, expected, "standard-only carbon floor");
+        }
+        double ejecta[ELEMENTS] = {[C] = -DBL_MAX, [O] = DBL_MAX};
+        double mass = 17.0;
+        RequireStatus(DustLibTryCondense(model, DUSTLIB_AGB_C_RICH, C, ejecta, &mass),
+            DUSTLIB_INVALID_RESULT, "carbon-rich carbon overflow");
+        RequireBits(mass, 17.0, "overflow leaves result untouched");
+        DustLibFree(model);
+    }
+}
+
+static void CheckAsuraClassifiedEjecta(void)
+{
+    DustLibRunParams params = MakeParameters(DUSTLIB_STANDARD, true, true);
+    DustLibModel *model;
+    RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize standard for ASURA ejecta");
+    const double carbon[] = {1.0, (weights[C] / weights[O]) * (1.0 + 1.0e-12), weights[C] * 1.01e-20};
+    const double oxygen[] = {0.5, 1.0, 0.0};
+    const double recipient_weights[] = {0.0, 0.125, 0.2, 1.0};
+    for (size_t i = 0; i < LENGTH(carbon); ++i) {
+        // ASURA classifies the ejecta by count before weighting them for a recipient.
+        const double carbon_count = fmax(1.0e-20, carbon[i] / weights[C]);
+        const double oxygen_count = fmax(1.0e-20, oxygen[i] / weights[O]);
+        if (!(carbon_count / oxygen_count > 1.0)) {
+            fputs("expected ASURA to classify ejecta as carbon-rich\n", stderr);
+            exit(EXIT_FAILURE);
+        }
+        for (size_t j = 0; j < LENGTH(recipient_weights); ++j) {
+            double ejecta[ELEMENTS] = {
+                [C] = carbon[i] * recipient_weights[j],
+                [O] = oxygen[i] * recipient_weights[j],
+            };
+            double mass;
+            RequireStatus(DustLibTryCondense(model, DUSTLIB_AGB_C_RICH, C, ejecta, &mass),
+                DUSTLIB_OK, "ASURA-classified carbon condensation");
+            RequireBits(mass, ejecta[C] - 0.75 * ejecta[O], "ASURA-classified ejecta unchanged");
+        }
+    }
+    DustLibFree(model);
+}
+
 int main(int argc, char *argv[])
 {
     if (argc > 2 || (argc == 2 && strcmp(argv[1], "--trace") != 0)) {
@@ -431,6 +491,10 @@ int main(int argc, char *argv[])
     CheckStandardGrowth();
     test_suite = "standard-continuous-destruction";
     CheckStandardContinuousDestruction();
+    test_suite = "carbon-rich-condensation-floor";
+    CheckCarbonRichCondensation();
+    test_suite = "asura-classified-ejecta";
+    CheckAsuraClassifiedEjecta();
     if (!trace_results)
         printf("%zu exact numerical comparisons passed\n", bit_checks);
     return EXIT_SUCCESS;
