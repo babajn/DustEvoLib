@@ -74,6 +74,8 @@ typedef struct {
     DustLibGrowthMode growth_mode;
     double cold_gas_fraction;
     double carbon_max_fraction;
+    /* Reference mass fraction for standard metal-dependent accretion. */
+    double accretion_reference_metal_mass_fraction;
 } DustLibLocalParams;
 
 typedef struct {
@@ -95,6 +97,7 @@ typedef struct {
 typedef struct DustLibModel DustLibModel;
 
 typedef struct {
+    /* Hydrogen nuclei per cm^3 for standard growth with local thresholds. */
     double density_cm3;
     double temperature_K;
     double metallicity;

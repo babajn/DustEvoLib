@@ -18,6 +18,7 @@ static const DustLibLocalParams default_local = {
     .growth_mode = DUSTLIB_GROWTH_LOCAL_THRESHOLDS,
     .cold_gas_fraction = 0.1,
     .carbon_max_fraction = DUSTLIB_DEFAULT_CARBON_MAX_FRACTION,
+    .accretion_reference_metal_mass_fraction = 0.02,
 };
 
 static bool FiniteNonnegative(double value)
@@ -69,6 +70,9 @@ static bool ValidLocal(const DustLibLocalParams *local, DustLibProfile profile)
         (profile != DUSTLIB_STANDARD ||
          (ValidGrowth(local) &&
           FiniteNonnegative(local->carbon_max_fraction) && local->carbon_max_fraction <= 1.0 &&
+          (!local->metal_dependent_accretion ||
+           (FinitePositive(local->accretion_reference_metal_mass_fraction) &&
+            local->accretion_reference_metal_mass_fraction <= 1.0)) &&
           (!local->metal_dependent_sn_destruction || FinitePositive(local->sn_ambient_density_cm3))));
 }
 
@@ -170,9 +174,10 @@ static bool ValidAccretionInput(const DustLibModel *model, const DustLibAccretio
     if (model->profile == DUSTLIB_ONE_ZONE_LEGACY)
         return isfinite(input->metallicity_over_solar);
     if (DustLibUsesColdFraction(model))
-        return !model->local.metal_dependent_accretion || isfinite(input->metallicity_over_solar);
+        return !model->local.metal_dependent_accretion || FiniteNonnegative(input->metallicity_over_solar);
     return FiniteNonnegative(input->density_cm3) && FiniteNonnegative(input->temperature_K) &&
-        (!model->local.metal_dependent_accretion || isfinite(input->metallicity));
+        (!model->local.metal_dependent_accretion ||
+         (model->profile == DUSTLIB_STANDARD ? FiniteNonnegative(input->metallicity) : isfinite(input->metallicity)));
 }
 
 static DustLibStatus StoreResult(double *output, double value, bool allow_positive_infinity)
@@ -213,8 +218,6 @@ DustLibStatus DustLibTryAccretionIncrements(const DustLibModel *model,
     bool metal_available = true;
     if (model->local.metal_dependent_accretion) {
         const double metallicity = cold ? input->metallicity_over_solar : input->metallicity;
-        if (metallicity < 0.0)
-            return DUSTLIB_INVALID_INPUT;
         metal_available = metallicity > 0.0;
     }
 

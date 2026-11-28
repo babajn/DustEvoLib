@@ -10,15 +10,25 @@ double DustLibLegacyAccretionTimescale(const DustLibModel *model, const DustLibA
     if (DustLibUsesColdFraction(model)) {
         if (!model->local.metal_dependent_accretion)
             return model->local.accretion_timescale_yr;
-        return model->local.accretion_timescale_yr / input->metallicity_over_solar;
+        const double metallicity = input->metallicity_over_solar * model->solar_metal_mass_fraction;
+        if (metallicity == 0.0)
+            return INFINITY;
+        return model->local.accretion_timescale_yr *
+            (model->local.accretion_reference_metal_mass_fraction / metallicity);
     }
     if (input->density_cm3 < model->local.accretion_min_density_cm3 ||
         input->temperature_K > model->local.accretion_max_temperature_K)
         return DBL_MAX;
     if (!model->local.metal_dependent_accretion)
         return model->local.accretion_timescale_yr;
+    double reference_metallicity = model->solar_metal_mass_fraction;
+    if (model->profile == DUSTLIB_STANDARD) {
+        if (input->metallicity == 0.0)
+            return INFINITY;
+        reference_metallicity = model->local.accretion_reference_metal_mass_fraction;
+    }
     return model->local.accretion_timescale_yr * (0.1 / 0.1) *
-        (model->solar_metal_mass_fraction / input->metallicity) *
+        (reference_metallicity / input->metallicity) *
         (100.0 / input->density_cm3) * sqrt(50.0 / input->temperature_K);
 }
 
