@@ -1,6 +1,6 @@
-# DustLib
+# DustEvoLib
 
-DustLib is a standalone C99 library for interstellar dust accretion, supernova destruction, and condensation in stellar ejecta. It implements the legacy models of ASURA `8afe6947db51c49fcabd562813521967f19c2a10` and `dust_one_zone` `c5955e5de2b2ab92e8c9d1918a217bc1790b309f`.
+DustEvoLib is a standalone C99 library for interstellar dust accretion, supernova destruction, and condensation in stellar ejecta. It implements the legacy models of ASURA `8afe6947db51c49fcabd562813521967f19c2a10` and `dust_one_zone` `c5955e5de2b2ab92e8c9d1918a217bc1790b309f`.
 
 ## Build and check
 
