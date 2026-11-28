@@ -690,6 +690,45 @@ static void CheckLargeCoupledIncrements(void)
     DustLibFree(model);
 }
 
+static void CheckSubnormalOxygenBudget(void)
+{
+    const double unit = nextafter(0.0, 1.0);
+    const double dt = DBL_MAX;
+    const DustLibAccretionInput input = {100.0, 50.0, NAN, NAN};
+    DustLibRunParams params = MakeParameters(DUSTLIB_STANDARD, true, false);
+    double total[ELEMENTS] = {0}, solid[ELEMENTS] = {0};
+    unsigned all_refractory = 0;
+    for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role) {
+        total[roles[role]] = 2.0 * unit;
+        solid[roles[role]] = unit;
+        all_refractory |= 1u << role;
+    }
+
+    for (int mode = DUSTLIB_GROWTH_LOCAL_THRESHOLDS; mode <= DUSTLIB_GROWTH_COLD_FRACTION; ++mode) {
+        DustLibLocalParams local = params.local;
+        local.growth_mode = (DustLibGrowthMode)mode;
+        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "set subnormal growth mode");
+        DustLibModel *model;
+        RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize subnormal oxygen test");
+        for (int units = 1; units <= 3; ++units) {
+            total[O] = units * unit;
+            double step[ELEMENTS];
+            DustLibAccretionDiagnostics diagnostics;
+            RequireStatus(DustLibTryAccretionIncrements(model, &input, dt, total, solid, step, &diagnostics),
+                DUSTLIB_OK, "subnormal oxygen demand");
+            RequireBoundedIncrements(total, solid, step);
+            /* Five proposed increments of one unit require about 2.41 units of oxygen. */
+            const bool limited = units < 3;
+            RequireBits(diagnostics.oxygen_limited_roles, limited ? all_refractory : 0u,
+                "compare oxygen demand to inventory before subnormal rounding");
+            for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role)
+                RequireBits(step[roles[role]], limited ? 0.0 : unit, "subnormal common-scale product");
+            RequireBits(step[O], limited ? 0.0 : 2.0 * unit, "representable combined subnormal oxygen demand");
+        }
+        DustLibFree(model);
+    }
+}
+
 int main(int argc, char *argv[])
 {
     if (argc > 2 || (argc == 2 && strcmp(argv[1], "--trace") != 0)) {
@@ -734,6 +773,8 @@ int main(int argc, char *argv[])
     CheckCoupledBounds();
     test_suite = "large-coupled-growth";
     CheckLargeCoupledIncrements();
+    test_suite = "subnormal-oxygen-budget";
+    CheckSubnormalOxygenBudget();
     if (!trace_results)
         printf("%zu exact numerical comparisons passed\n", bit_checks);
     return EXIT_SUCCESS;

@@ -46,19 +46,8 @@ static double ClipIncrement(double increment, double mass, double limit, size_t 
     return increment;
 }
 
-static double OxygenDemand(const DustLibModel *model, const double *increments)
+static double ScaledOxygenDemand(const DustLibModel *model, const double *increments, int *exponent)
 {
-    double sum = 0.0;
-    for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role)
-        sum += increments[role] / model->weight_by_role[role];
-    return 16.0 * sum;
-}
-
-static void ScaleSmallOxygenFraction(const DustLibModel *model, double oxygen_available, double *increments)
-{
-    /* Use a common binary scale even when the demand overflows or the scale
-     * underflows. A large refractory increment times a tiny scale can be
-     * representable even when the scale itself is not. */
     double ratios[DUSTLIB_ROLE_COUNT];
     int exponents[DUSTLIB_ROLE_COUNT];
     int largest_exp = INT_MIN;
@@ -78,16 +67,40 @@ static void ScaleSmallOxygenFraction(const DustLibModel *model, double oxygen_av
         if (increments[role] > 0.0)
             sum += scalbn(ratios[role], exponents[role] - largest_exp);
 
-    int oxygen_exp;
-    const double scale = frexp(oxygen_available, &oxygen_exp) / sum;
-    const int scale_exp = oxygen_exp - largest_exp - 4;
+    *exponent = largest_exp + 4;
+    return sum;
+}
+
+static double OxygenDemand(const DustLibModel *model, const double *increments, int *exponent)
+{
+    double sum = 0.0;
+    bool subnormal_term = false;
     for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role) {
-        if (increments[role] == 0.0)
-            continue;
-        int mass_exp;
-        const double mass = frexp(increments[role], &mass_exp);
-        increments[role] = scalbn(mass * scale, mass_exp + scale_exp);
+        const double term = increments[role] / model->weight_by_role[role];
+        sum += term;
+        subnormal_term |= increments[role] > 0.0 && term <= DBL_MIN;
     }
+    /* A quotient can underflow even when multiplying the sum by 16 would
+     * give a representable oxygen demand. Keep the exponent for comparison. */
+    if (subnormal_term)
+        return ScaledOxygenDemand(model, increments, exponent);
+    *exponent = 0;
+    return 16.0 * sum;
+}
+
+static double ScaleOxygenIncrement(double increment, double scale, int scale_exp)
+{
+    int mass_exp;
+    const double product = frexp(increment, &mass_exp) * scale;
+    const int exponent = mass_exp + scale_exp;
+    const double rounded = scalbn(product, exponent);
+    if (rounded == 0.0 || rounded > DBL_MIN)
+        return rounded;
+
+    /* Round subnormal products toward zero on the binary64 grid. Rounding
+     * each one up could exhaust the available oxygen after a common scale. */
+    const int subnormal_exp = DBL_MIN_EXP - DBL_MANT_DIG;
+    return scalbn(trunc(scalbn(product, exponent - subnormal_exp)), subnormal_exp);
 }
 
 static void ApplyOxygenBudget(const DustLibModel *model, double oxygen_available,
@@ -95,7 +108,6 @@ static void ApplyOxygenBudget(const DustLibModel *model, double oxygen_available
 {
     if (refractory_roles == 0)
         return;
-    double demand = OxygenDemand(model, increments);
     if (oxygen_available == 0.0) {
         diagnostics->oxygen_limited_roles = refractory_roles;
         for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role)
@@ -103,20 +115,38 @@ static void ApplyOxygenBudget(const DustLibModel *model, double oxygen_available
         return;
     }
 
-    if (demand > oxygen_available) {
+    int demand_exp;
+    double demand = OxygenDemand(model, increments, &demand_exp);
+    const double available = demand_exp == 0 ? oxygen_available : scalbn(oxygen_available, -demand_exp);
+    if (demand > available) {
         diagnostics->oxygen_limited_roles = refractory_roles;
-        const double scale = oxygen_available / demand;
-        if (scale >= DBL_MIN) {
-            for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role)
-                increments[role] *= scale;
+        const double scale = available / demand;
+        if (demand_exp == 0 && scale >= DBL_MIN) {
+            for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role) {
+                const double scaled = increments[role] * scale;
+                if (scaled > 0.0 && scaled <= DBL_MIN) {
+                    int scale_exp;
+                    const double significand = frexp(scale, &scale_exp);
+                    increments[role] = ScaleOxygenIncrement(increments[role], significand, scale_exp);
+                } else {
+                    increments[role] = scaled;
+                }
+            }
         } else {
-            ScaleSmallOxygenFraction(model, oxygen_available, increments);
+            /* The normalized scale can remain usable when the ordinary
+             * demand overflows or its ratio to the budget underflows. */
+            if (demand_exp == 0 && scale < DBL_MIN)
+                demand = ScaledOxygenDemand(model, increments, &demand_exp);
+            int oxygen_exp;
+            const double significand = frexp(oxygen_available, &oxygen_exp) / demand;
+            for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role)
+                increments[role] = ScaleOxygenIncrement(increments[role], significand, oxygen_exp - demand_exp);
         }
-        demand = OxygenDemand(model, increments);
+        demand = OxygenDemand(model, increments, &demand_exp);
     }
     /* Rounding the shared scale and individual products can leave a small
      * excess in the recomputed oxygen demand. Enforce the mass bound. */
-    increments[DUSTLIB_ROLE_O] = fmin(demand, oxygen_available);
+    increments[DUSTLIB_ROLE_O] = fmin(demand_exp == 0 ? demand : scalbn(demand, demand_exp), oxygen_available);
 }
 
 void DustLibStandardAccretionIncrements(const DustLibModel *model, double time, double dt,

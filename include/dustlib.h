@@ -120,6 +120,7 @@ DustLibStatus DustLibTryAccretionGrowthRate(const DustLibModel *model,
     const DustLibAccretionInput *input, double total_element, double solid_element, double *rate);
 /* Standard profile only. All arrays use the configured element layout and a
  * common mass unit. The nonnegative increments are for a step in years.
+ * Subnormal refractory products of the common oxygen scale round toward zero.
  * Diagnostics may be NULL. Overtotal inputs receive zero growth and are
  * counted even at zero dt. Outputs are untouched on error. */
 DustLibStatus DustLibTryAccretionIncrements(const DustLibModel *model,
