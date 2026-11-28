@@ -1,0 +1,256 @@
+#include "dustlib.h"
+#include "legacy_oracle.h"
+
+#include <float.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { H, HE, C, N, O, NE, NA, MG, SI, P, S, CA, FE, NI, ZN, SR, BA, EU, ELEMENTS };
+static const double solar = 0.0134;
+static const double weights[ELEMENTS] = {
+    1.0000200, 3.999834, 12.011062, 14.002290, 16.004379, 20.138910, 23.0, 24.3202,
+    28.108604, 31.0, 32.0942, 40.11563, 55.909930, 58.759575, 65.4682, 87.711363,
+    137.42162, 152.0438,
+};
+static const size_t roles[DUSTLIB_ROLE_COUNT] = {C, O, MG, SI, S, CA, FE};
+static size_t bit_checks;
+
+#define LENGTH(array) (sizeof(array) / sizeof((array)[0]))
+
+static void RequireStatus(DustLibStatus actual, DustLibStatus expected, const char *context)
+{
+    if (actual != expected) {
+        fprintf(stderr, "%s: status %d, expected %d\n", context, actual, expected);
+        exit(EXIT_FAILURE);
+    }
+}
+
+static void RequireBits(double actual, double expected, const char *context)
+{
+    if (memcmp(&actual, &expected, sizeof(actual)) != 0) {
+        fprintf(stderr, "%s: got %a, expected %a\n", context, actual, expected);
+        exit(EXIT_FAILURE);
+    }
+    ++bit_checks;
+}
+
+static DustLibRunParams MakeParameters(DustLibProfile profile, bool enabled, bool dependent)
+{
+    DustLibRunParams params = {0};
+    DustLibElementLayout elements = {
+        .element_count = ELEMENTS,
+        .index_by_role = {C, O, MG, SI, S, CA, FE},
+        .atomic_weights = weights,
+        .solar_metal_mass_fraction = solar,
+    };
+    RequireStatus(DustLibSetRunParamProfile(&params, profile), DUSTLIB_OK, "profile");
+    RequireStatus(DustLibSetRunParamEnabled(&params, enabled), DUSTLIB_OK, "enabled");
+    RequireStatus(DustLibSetRunParamElements(&params, &elements), DUSTLIB_OK, "layout");
+    if (profile == DUSTLIB_ASURA_LEGACY && !dependent) {
+        DustLibLocalParams local = params.local;
+        local.metal_dependent_accretion = false;
+        local.metal_dependent_sn_destruction = false;
+        local.accretion_timescale_yr = 5.0e7;
+        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "fixed local parameters");
+    }
+    return params;
+}
+
+static void CheckLocal(bool dependent)
+{
+    DustLibRunParams params = MakeParameters(DUSTLIB_ASURA_LEGACY, true, dependent);
+    DustLibModel *model;
+    RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize local");
+    const double densities[] = {0.0, 9.5, 10.0, 19.31, 34.27, 100.0, 1073.91};
+    const double temperatures[] = {0.0, 0.063, 1.37, 53.61, 123.45, 500.0, 1000.0, 1000.2};
+    const double metallicities[] = {-1.0e-18, 0.0, 0.0001293, 0.0013433, 0.0056789, 0.0134, 0.0371};
+    for (size_t n = 0; n < LENGTH(densities); ++n) {
+        for (size_t t = 0; t < LENGTH(temperatures); ++t) {
+            for (size_t z = 0; z < LENGTH(metallicities); ++z) {
+                DustLibAccretionInput input = {densities[n], temperatures[t], metallicities[z], NAN};
+                double time = 17.0;
+                const double expected = OracleLocalAccretion(densities[n], temperatures[t], metallicities[z], solar, dependent);
+                const DustLibStatus status = DustLibTryAccretionTimescale(model, &input, &time);
+                if (expected == -INFINITY) {
+                    RequireStatus(status, DUSTLIB_INVALID_RESULT, "undefined local time");
+                    RequireBits(time, 17.0, "preserved undefined local time destination");
+                    continue;
+                }
+                RequireStatus(status, DUSTLIB_OK, "local time");
+                RequireBits(time, expected, "local time bits");
+            }
+        }
+    }
+
+    const double masses[] = {0.0, 5.5, 1025.1, 1496.7, 3000.0, 718123.1};
+    const double equivalents[] = {0.0, 0.314, 0.999999, 1.0, 1.75, 5.0, 123.46};
+    for (size_t m = 0; m < LENGTH(masses); ++m) {
+        for (size_t z = 0; z < LENGTH(metallicities); ++z) {
+            double fraction;
+            RequireStatus(DustLibTryDestructionFractionPerEvent(model, masses[m], metallicities[z], &fraction),
+                DUSTLIB_OK, "local destruction fraction");
+            RequireBits(fraction, OracleLocalFraction(masses[m], metallicities[z], solar, dependent),
+                "local destruction fraction bits");
+            for (size_t event = 0; event < LENGTH(equivalents); ++event) {
+                double time;
+                RequireStatus(DustLibTryDestructionTimescaleDiagnostic(model, masses[m], metallicities[z], equivalents[event], &time),
+                    DUSTLIB_OK, "local destruction diagnostic");
+                RequireBits(time, OracleLocalDiagnostic(masses[m], metallicities[z], solar, equivalents[event], dependent),
+                    "local destruction diagnostic bits");
+            }
+        }
+    }
+
+    const DustLibAccretionInput reference = {100.0, 50.0, 0.0134, NAN};
+    double rate;
+    RequireStatus(DustLibTryAccretionGrowthRate(model, &reference, 2.0, 1.0, &rate), DUSTLIB_OK, "local growth");
+    RequireBits(rate, 0.5 / (dependent ? 2.0e7 : 5.0e7), "local growth bits");
+    RequireStatus(DustLibTryAccretionGrowthRate(model, &reference, 1.0, 2.0, &rate), DUSTLIB_OK, "local depleted growth");
+    RequireBits(rate, 0.0, "local depleted growth is clamped");
+    DustLibFree(model);
+}
+
+static void CheckOneZone(void)
+{
+    DustLibRunParams params = MakeParameters(DUSTLIB_ONE_ZONE_LEGACY, true, true);
+    DustLibModel *model;
+    RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize one-zone");
+    const double metal[] = {-1.0e-17, 0.0, 0.117, 0.9731, 1.0, 2.17};
+    const double total[] = {0.0, 0.013752, 0.7188, 53.12};
+    const double solid[] = {-0.133, -0.0, 0.0, 0.01124, 0.9817};
+    const double ism[] = {0.0172, 37.23, 1987.3};
+    const double sn_rate[] = {0.0, 2.3e-11, 1.623e-9};
+    for (size_t z = 0; z < LENGTH(metal); ++z) {
+        DustLibAccretionInput input = {NAN, NAN, NAN, metal[z]};
+        double time;
+        RequireStatus(DustLibTryAccretionTimescale(model, &input, &time), DUSTLIB_OK, "one-zone time");
+        RequireBits(time, 2.0e7 / metal[z], "one-zone time bits");
+        for (size_t s = 0; s < LENGTH(solid); ++s) {
+            for (size_t t = 0; t < LENGTH(total); ++t) {
+                double rate;
+                RequireStatus(DustLibTryAccretionGrowthRate(model, &input, total[t], solid[s], &rate),
+                    DUSTLIB_OK, "one-zone growth");
+                RequireBits(rate, OracleOneZoneGrowth(total[t], solid[s], metal[z]), "one-zone growth bits");
+            }
+            for (size_t mass = 0; mass < LENGTH(ism); ++mass) {
+                for (size_t event = 0; event < LENGTH(sn_rate); ++event) {
+                    double rate;
+                    RequireStatus(DustLibTryDestructionRate(model, solid[s], ism[mass], sn_rate[event], metal[z], &rate),
+                        DUSTLIB_OK, "one-zone destruction");
+                    RequireBits(rate, OracleOneZoneDestruction(solid[s], ism[mass], sn_rate[event], metal[z]),
+                        "one-zone destruction bits");
+                }
+            }
+        }
+    }
+    DustLibFree(model);
+}
+
+static void CheckCondensation(DustLibProfile profile)
+{
+    DustLibModel *model;
+    DustLibRunParams params = MakeParameters(profile, true, true);
+    RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize condensation");
+    const bool one_zone = profile == DUSTLIB_ONE_ZONE_LEGACY;
+    const DustLibElementProperties *property = DustLibGetDustProperties(model);
+    RequireBits(property[O].condensation_efficiency[DUSTLIB_SNII], one_zone ? 0.0 : 0.8, "nominal oxygen efficiency");
+    RequireBits(property[C].condensation_efficiency[DUSTLIB_AGB_C_RICH], 1.0, "nominal AGB C efficiency");
+    for (int sample = 0; sample < 64; ++sample) {
+        double ejecta[ELEMENTS] = {0};
+        ejecta[H] = -1.7;
+        for (size_t role = 0; role < LENGTH(roles); ++role) {
+            double amplitude = (sample + 1.0) / (role + 7.2);
+            ejecta[roles[role]] = sample % 2 == 0 ? (role % 2 == 0 ? amplitude : -amplitude) :
+                ldexp(amplitude, (int)((role * (sample + 3)) % 48));
+        }
+        const double refractory[] = {ejecta[MG], ejecta[SI], ejecta[S], ejecta[CA], ejecta[FE]};
+        const double refractory_weights[] = {weights[MG], weights[SI], weights[S], weights[CA], weights[FE]};
+        for (int source = DUSTLIB_SNII; source < DUSTLIB_SOURCE_COUNT; ++source) {
+            for (size_t element = 0; element < ELEMENTS; ++element) {
+                double expected;
+                const bool refractory_element = element == MG || element == SI || element == S || element == CA || element == FE;
+                if (property[element].enabled != (element == C || element == O || refractory_element)) {
+                    fputs("incorrect property flags\n", stderr);
+                    exit(EXIT_FAILURE);
+                }
+                if (source == DUSTLIB_AGB_C_RICH) {
+                    expected = element == C ? (one_zone ? 0.5 : 1.0) * (ejecta[C] - 0.75 * ejecta[O]) : 0.0;
+                } else if (source == DUSTLIB_AGB_O_RICH && element == C) {
+                    expected = 0.0;
+                } else if (element == O) {
+                    expected = OracleOxygen(refractory, refractory_weights, one_zone);
+                } else {
+                    const double efficiency = element == C ? 0.5 : (refractory_element ? 0.8 : 0.0);
+                    expected = efficiency * ejecta[element];
+                }
+                double actual;
+                RequireStatus(DustLibTryCondense(model, (DustLibSource)source, element, ejecta, &actual),
+                    DUSTLIB_OK, "condensation");
+                RequireBits(actual, expected, "condensation bits");
+            }
+        }
+    }
+    DustLibFree(model);
+}
+
+static void CheckValidation(void)
+{
+    DustLibRunParams params = MakeParameters(DUSTLIB_ASURA_LEGACY, false, true);
+    DustLibElementLayout invalid = params.elements;
+    invalid.index_by_role[DUSTLIB_ROLE_O] = C;
+    RequireStatus(DustLibSetRunParamElements(&params, &invalid), DUSTLIB_INVALID_INPUT, "duplicate element role");
+    RequireStatus(DustLibSetRunParamProfile(&params, DUSTLIB_STANDARD), DUSTLIB_INITIALIZATION_FAILED, "reserved profile");
+
+    double local_weights[ELEMENTS];
+    memcpy(local_weights, weights, sizeof(weights));
+    params.elements.atomic_weights = local_weights;
+    DustLibModel *model;
+    RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "disabled initialization");
+    for (size_t i = 0; i < ELEMENTS; ++i) {
+        if (DustLibGetDustProperties(model)[i].enabled) {
+            fputs("disabled property enabled\n", stderr);
+            exit(EXIT_FAILURE);
+        }
+    }
+    RequireStatus(DustLibSetRunParamEnabled(&params, true), DUSTLIB_OK, "enable next model");
+    DustLibModel *enabled;
+    RequireStatus(DustLibInitialize(&params, &enabled), DUSTLIB_OK, "enabled initialization");
+    local_weights[MG] = NAN;
+    double ejecta[ELEMENTS] = {0.0};
+    ejecta[MG] = 1.0;
+    double output = 73.1;
+    RequireStatus(DustLibTryCondense(enabled, DUSTLIB_SNII, O, ejecta, &output), DUSTLIB_OK, "owned atomic weights");
+    RequireBits(output, 16.0 * (0.8 / weights[MG]), "owned weight result");
+    ejecta[MG] = NAN;
+    RequireStatus(DustLibTryCondense(enabled, DUSTLIB_SNII, O, ejecta, &output), DUSTLIB_INVALID_INPUT, "nonfinite ejecta");
+    RequireBits(output, 16.0 * (0.8 / weights[MG]), "nonfinite ejecta preserves result");
+    RequireStatus(DustLibTryDestructionFractionPerEvent(enabled, 3000.0, -1.0, &output), DUSTLIB_INVALID_RESULT, "undefined fit");
+    RequireBits(output, 16.0 * (0.8 / weights[MG]), "undefined fit preserves result");
+    const DustLibAccretionInput bad_input = {100.0, INFINITY, 0.0134, NAN};
+    RequireStatus(DustLibTryAccretionTimescale(enabled, &bad_input, &output), DUSTLIB_INVALID_INPUT, "nonfinite temperature");
+    RequireBits(output, 16.0 * (0.8 / weights[MG]), "nonfinite temperature preserves result");
+    const DustLibAccretionInput good_input = {100.0, 50.0, 0.0134, NAN};
+    RequireStatus(DustLibTryAccretionTimescale(model, &good_input, &output), DUSTLIB_OK, "disabled time");
+    RequireBits(output, DBL_MAX, "disabled time bits");
+    RequireStatus(DustLibTryAccretionGrowthRate(model, &good_input, 1.0, 0.2, &output), DUSTLIB_OK, "disabled rate");
+    RequireBits(output, 0.0, "disabled rate bits");
+    ejecta[H] = -1.0;
+    RequireStatus(DustLibTryCondense(model, DUSTLIB_SNII, H, ejecta, &output), DUSTLIB_OK, "disabled element");
+    RequireBits(output, -0.0, "disabled element retains signed zero");
+    DustLibFree(enabled);
+    DustLibFree(model);
+}
+
+int main(void)
+{
+    CheckLocal(true);
+    CheckLocal(false);
+    CheckOneZone();
+    CheckCondensation(DUSTLIB_ASURA_LEGACY);
+    CheckCondensation(DUSTLIB_ONE_ZONE_LEGACY);
+    CheckValidation();
+    printf("%zu exact numerical comparisons passed\n", bit_checks);
+    return EXIT_SUCCESS;
+}

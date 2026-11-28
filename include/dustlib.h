@@ -1,0 +1,116 @@
+#ifndef DUSTLIB_H
+#define DUSTLIB_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    DUSTLIB_OK = 0,
+    DUSTLIB_INVALID_INPUT,
+    DUSTLIB_INVALID_RESULT,
+    DUSTLIB_INITIALIZATION_FAILED
+} DustLibStatus;
+
+typedef enum {
+    DUSTLIB_ASURA_LEGACY,
+    DUSTLIB_ONE_ZONE_LEGACY,
+    DUSTLIB_STANDARD
+} DustLibProfile;
+
+typedef enum {
+    DUSTLIB_ROLE_C,
+    DUSTLIB_ROLE_O,
+    DUSTLIB_ROLE_MG,
+    DUSTLIB_ROLE_SI,
+    DUSTLIB_ROLE_S,
+    DUSTLIB_ROLE_CA,
+    DUSTLIB_ROLE_FE,
+    DUSTLIB_ROLE_COUNT
+} DustLibElementRole;
+
+typedef enum {
+    DUSTLIB_SNII,
+    DUSTLIB_SNIA,
+    DUSTLIB_AGB_C_RICH,
+    DUSTLIB_AGB_O_RICH,
+    DUSTLIB_SOURCE_COUNT
+} DustLibSource;
+
+typedef struct {
+    size_t element_count;
+    size_t index_by_role[DUSTLIB_ROLE_COUNT];
+    const double *atomic_weights;
+    double solar_metal_mass_fraction;
+} DustLibElementLayout;
+
+typedef struct {
+    bool enabled;
+    double condensation_efficiency[DUSTLIB_SOURCE_COUNT];
+} DustLibElementProperties;
+
+typedef struct {
+    bool metal_dependent_accretion;
+    bool metal_dependent_sn_destruction;
+    double accretion_min_density_cm3;
+    double accretion_max_temperature_K;
+    double accretion_timescale_yr;
+    double sn_destruction_efficiency;
+    double sn_reference_energy_erg;
+} DustLibLocalParams;
+
+typedef struct {
+    DustLibProfile profile;
+    bool enabled;
+    DustLibElementLayout elements;
+    DustLibLocalParams local;
+} DustLibRunParams;
+
+typedef struct DustLibModel DustLibModel;
+
+typedef struct {
+    double density_cm3;
+    double temperature_K;
+    double metallicity;
+    double metallicity_over_solar;
+} DustLibAccretionInput;
+
+/* Start with zeroed parameters and select the profile before applying overrides. */
+DustLibStatus DustLibSetRunParamProfile(DustLibRunParams *params, DustLibProfile profile);
+DustLibStatus DustLibSetRunParamEnabled(DustLibRunParams *params, bool enabled);
+DustLibStatus DustLibSetRunParamElements(DustLibRunParams *params, const DustLibElementLayout *elements);
+DustLibStatus DustLibSetRunParamLocal(DustLibRunParams *params, const DustLibLocalParams *local);
+
+/* Initialization copies required values. The table returned by the getter lives as long as the model. */
+DustLibStatus DustLibInitialize(const DustLibRunParams *params, DustLibModel **model);
+void DustLibFree(DustLibModel *model);
+const DustLibElementProperties *DustLibGetDustProperties(const DustLibModel *model);
+
+/* Calculations leave the destination untouched on error. The model is read-only. */
+DustLibStatus DustLibTryAccretionTimescale(const DustLibModel *model,
+    const DustLibAccretionInput *input, double *years);
+/* Both element quantities must use the same mass or surface density unit. Rates are per year. */
+DustLibStatus DustLibTryAccretionGrowthRate(const DustLibModel *model,
+    const DustLibAccretionInput *input, double total_element, double solid_element, double *rate);
+/* Local (ASURA) SN destruction uses an event coefficient and a separate legacy diagnostic. */
+DustLibStatus DustLibTryDestructionFractionPerEvent(const DustLibModel *model,
+    double gas_mass_msun, double metallicity, double *fraction);
+DustLibStatus DustLibTryDestructionTimescaleDiagnostic(const DustLibModel *model,
+    double gas_mass_msun, double metallicity, double sn_equivalent, double *time);
+/* The one-zone rate is positive for destruction of a positive solid surface density. */
+DustLibStatus DustLibTryDestructionRate(const DustLibModel *model,
+    double solid_msun_pc2, double ism_msun_pc2, double sn_pc2_yr,
+    double metallicity_over_solar, double *rate);
+
+/* Ejecta and result use the same mass unit. The array follows the configured element layout. */
+DustLibStatus DustLibTryCondense(const DustLibModel *model, DustLibSource source,
+    size_t element_index, const double *ejecta, double *solid);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

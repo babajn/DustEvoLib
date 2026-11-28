@@ -1,0 +1,249 @@
+#include "dustlib_internal.h"
+
+#include <float.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const DustLibLocalParams default_local = {
+    .metal_dependent_accretion = true,
+    .metal_dependent_sn_destruction = true,
+    .accretion_min_density_cm3 = 10.0,
+    .accretion_max_temperature_K = 1000.0,
+    .accretion_timescale_yr = 2.0e7,
+    .sn_destruction_efficiency = 0.1,
+    .sn_reference_energy_erg = 1.0e51,
+};
+
+static bool FiniteNonnegative(double value)
+{
+    return isfinite(value) && value >= 0.0;
+}
+
+static bool FinitePositive(double value)
+{
+    return isfinite(value) && value > 0.0;
+}
+
+static bool ValidLayout(const DustLibElementLayout *layout)
+{
+    if (!layout || !layout->atomic_weights || layout->element_count < DUSTLIB_ROLE_COUNT ||
+        layout->element_count > (SIZE_MAX - sizeof(DustLibModel)) / sizeof(DustLibElementProperties) ||
+        !FinitePositive(layout->solar_metal_mass_fraction))
+        return false;
+
+    for (size_t role = 0; role < DUSTLIB_ROLE_COUNT; ++role) {
+        size_t index = layout->index_by_role[role];
+        if (index >= layout->element_count || !FinitePositive(layout->atomic_weights[index]))
+            return false;
+        for (size_t previous = 0; previous < role; ++previous)
+            if (layout->index_by_role[previous] == index)
+                return false;
+    }
+    return true;
+}
+
+static bool ValidLocal(const DustLibLocalParams *local)
+{
+    return local && FiniteNonnegative(local->accretion_min_density_cm3) &&
+        FiniteNonnegative(local->accretion_max_temperature_K) && FinitePositive(local->accretion_timescale_yr) &&
+        FiniteNonnegative(local->sn_destruction_efficiency) && local->sn_destruction_efficiency <= 1.0 &&
+        FinitePositive(local->sn_reference_energy_erg);
+}
+
+DustLibStatus DustLibSetRunParamProfile(DustLibRunParams *params, DustLibProfile profile)
+{
+    if (!params || (profile != DUSTLIB_ASURA_LEGACY && profile != DUSTLIB_ONE_ZONE_LEGACY &&
+                    profile != DUSTLIB_STANDARD))
+        return DUSTLIB_INVALID_INPUT;
+    if (profile == DUSTLIB_STANDARD)
+        return DUSTLIB_INITIALIZATION_FAILED;
+
+    params->profile = profile;
+    params->enabled = true;
+    params->local = default_local;
+    return DUSTLIB_OK;
+}
+
+DustLibStatus DustLibSetRunParamEnabled(DustLibRunParams *params, bool enabled)
+{
+    if (!params)
+        return DUSTLIB_INVALID_INPUT;
+    params->enabled = enabled;
+    return DUSTLIB_OK;
+}
+
+DustLibStatus DustLibSetRunParamElements(DustLibRunParams *params, const DustLibElementLayout *elements)
+{
+    if (!params || !ValidLayout(elements))
+        return DUSTLIB_INVALID_INPUT;
+    params->elements = *elements;
+    return DUSTLIB_OK;
+}
+
+DustLibStatus DustLibSetRunParamLocal(DustLibRunParams *params, const DustLibLocalParams *local)
+{
+    if (!params || params->profile != DUSTLIB_ASURA_LEGACY || !ValidLocal(local))
+        return DUSTLIB_INVALID_INPUT;
+    params->local = *local;
+    return DUSTLIB_OK;
+}
+
+static void InitializeProperties(DustLibModel *model)
+{
+    for (size_t role = 0; role < DUSTLIB_ROLE_COUNT; ++role) {
+        DustLibElementProperties *p = &model->properties[model->index_by_role[role]];
+        p->enabled = true;
+        if (role == DUSTLIB_ROLE_C) {
+            p->condensation_efficiency[DUSTLIB_SNII] = 0.5;
+            p->condensation_efficiency[DUSTLIB_AGB_C_RICH] = 1.0;
+        } else if (role == DUSTLIB_ROLE_O) {
+            if (model->profile == DUSTLIB_ASURA_LEGACY)
+                p->condensation_efficiency[DUSTLIB_SNII] = 0.8;
+        } else {
+            p->condensation_efficiency[DUSTLIB_SNII] = 0.8;
+            p->condensation_efficiency[DUSTLIB_AGB_O_RICH] = 0.8;
+        }
+        p->condensation_efficiency[DUSTLIB_SNIA] = p->condensation_efficiency[DUSTLIB_SNII];
+    }
+}
+
+DustLibStatus DustLibInitialize(const DustLibRunParams *params, DustLibModel **model)
+{
+    if (!params || !model)
+        return DUSTLIB_INVALID_INPUT;
+    if (params->profile == DUSTLIB_STANDARD)
+        return DUSTLIB_INITIALIZATION_FAILED;
+    if ((params->profile != DUSTLIB_ASURA_LEGACY && params->profile != DUSTLIB_ONE_ZONE_LEGACY) ||
+        !ValidLayout(&params->elements) ||
+        (params->profile == DUSTLIB_ASURA_LEGACY && !ValidLocal(&params->local)))
+        return DUSTLIB_INVALID_INPUT;
+
+    DustLibModel *result = calloc(1, sizeof(*result) + params->elements.element_count * sizeof(*result->properties));
+    if (!result)
+        return DUSTLIB_INITIALIZATION_FAILED;
+
+    result->profile = params->profile;
+    result->enabled = params->enabled;
+    result->local = params->local;
+    result->element_count = params->elements.element_count;
+    result->solar_metal_mass_fraction = params->elements.solar_metal_mass_fraction;
+    memcpy(result->index_by_role, params->elements.index_by_role, sizeof(result->index_by_role));
+    for (size_t role = 0; role < DUSTLIB_ROLE_COUNT; ++role)
+        result->weight_by_role[role] = params->elements.atomic_weights[result->index_by_role[role]];
+    if (result->enabled)
+        InitializeProperties(result);
+    *model = result;
+    return DUSTLIB_OK;
+}
+
+void DustLibFree(DustLibModel *model)
+{
+    free(model);
+}
+
+const DustLibElementProperties *DustLibGetDustProperties(const DustLibModel *model)
+{
+    return model ? model->properties : NULL;
+}
+
+static bool ValidAccretionInput(const DustLibModel *model, const DustLibAccretionInput *input)
+{
+    if (!input)
+        return false;
+    if (model->profile == DUSTLIB_ONE_ZONE_LEGACY)
+        return isfinite(input->metallicity_over_solar);
+    return FiniteNonnegative(input->density_cm3) && FiniteNonnegative(input->temperature_K) &&
+        (!model->local.metal_dependent_accretion || isfinite(input->metallicity));
+}
+
+static DustLibStatus StoreResult(double *output, double value, bool allow_positive_infinity)
+{
+    if (!isfinite(value) && !(allow_positive_infinity && value == INFINITY))
+        return DUSTLIB_INVALID_RESULT;
+    *output = value;
+    return DUSTLIB_OK;
+}
+
+DustLibStatus DustLibTryAccretionTimescale(const DustLibModel *model,
+    const DustLibAccretionInput *input, double *years)
+{
+    if (!model || !years || !ValidAccretionInput(model, input))
+        return DUSTLIB_INVALID_INPUT;
+    double value = model->enabled ? DustLibLegacyAccretionTimescale(model, input) : DBL_MAX;
+    return StoreResult(years, value, true);
+}
+
+DustLibStatus DustLibTryAccretionGrowthRate(const DustLibModel *model,
+    const DustLibAccretionInput *input, double total_element, double solid_element, double *rate)
+{
+    if (!model || !rate || !ValidAccretionInput(model, input) ||
+        !isfinite(total_element) || !isfinite(solid_element))
+        return DUSTLIB_INVALID_INPUT;
+    double value = model->enabled ? DustLibLegacyGrowthRate(model, input, total_element, solid_element) : 0.0;
+    return StoreResult(rate, value, false);
+}
+
+static bool ValidLocalDestructionInput(const DustLibModel *model, double gas_mass, double metallicity)
+{
+    return model && model->profile == DUSTLIB_ASURA_LEGACY && FiniteNonnegative(gas_mass) &&
+        (!model->local.metal_dependent_sn_destruction || isfinite(metallicity));
+}
+
+DustLibStatus DustLibTryDestructionFractionPerEvent(const DustLibModel *model,
+    double gas_mass_msun, double metallicity, double *fraction)
+{
+    if (!fraction || !ValidLocalDestructionInput(model, gas_mass_msun, metallicity))
+        return DUSTLIB_INVALID_INPUT;
+    double value = model->enabled ? DustLibLegacyDestructionFraction(model, gas_mass_msun, metallicity) : 0.0;
+    return StoreResult(fraction, value, false);
+}
+
+DustLibStatus DustLibTryDestructionTimescaleDiagnostic(const DustLibModel *model,
+    double gas_mass_msun, double metallicity, double sn_equivalent, double *time)
+{
+    if (!time || !ValidLocalDestructionInput(model, gas_mass_msun, metallicity) ||
+        !FiniteNonnegative(sn_equivalent))
+        return DUSTLIB_INVALID_INPUT;
+    double value = model->enabled && sn_equivalent != 0.0
+        ? DustLibLegacyDestructionDiagnostic(model, gas_mass_msun, metallicity, sn_equivalent) : DBL_MAX;
+    return StoreResult(time, value, true);
+}
+
+DustLibStatus DustLibTryDestructionRate(const DustLibModel *model,
+    double solid_msun_pc2, double ism_msun_pc2, double sn_pc2_yr,
+    double metallicity_over_solar, double *rate)
+{
+    if (!model || model->profile != DUSTLIB_ONE_ZONE_LEGACY || !rate || !isfinite(solid_msun_pc2) ||
+        !FiniteNonnegative(ism_msun_pc2) || !FiniteNonnegative(sn_pc2_yr) ||
+        !isfinite(metallicity_over_solar))
+        return DUSTLIB_INVALID_INPUT;
+    double value = model->enabled ? DustLibLegacyDestructionRate(solid_msun_pc2, ism_msun_pc2,
+        sn_pc2_yr, metallicity_over_solar) : 0.0;
+    return StoreResult(rate, value, false);
+}
+
+DustLibStatus DustLibTryCondense(const DustLibModel *model, DustLibSource source,
+    size_t element_index, const double *ejecta, double *solid)
+{
+    if (!model || !ejecta || !solid || element_index >= model->element_count ||
+        (unsigned)source >= DUSTLIB_SOURCE_COUNT)
+        return DUSTLIB_INVALID_INPUT;
+
+    const size_t carbon = model->index_by_role[DUSTLIB_ROLE_C];
+    const size_t oxygen = model->index_by_role[DUSTLIB_ROLE_O];
+    if (source == DUSTLIB_AGB_C_RICH && element_index == carbon) {
+        if (!isfinite(ejecta[carbon]) || !isfinite(ejecta[oxygen]))
+            return DUSTLIB_INVALID_INPUT;
+    } else if (source != DUSTLIB_AGB_C_RICH && element_index == oxygen) {
+        for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role)
+            if (!isfinite(ejecta[model->index_by_role[role]]))
+                return DUSTLIB_INVALID_INPUT;
+    } else if (source != DUSTLIB_AGB_C_RICH && !(source == DUSTLIB_AGB_O_RICH && element_index == carbon)) {
+        if (!isfinite(ejecta[element_index]))
+            return DUSTLIB_INVALID_INPUT;
+    }
+
+    return StoreResult(solid, DustLibLegacyCondense(model, source, element_index, ejecta), false);
+}
