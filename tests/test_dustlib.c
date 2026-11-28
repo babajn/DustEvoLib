@@ -16,11 +16,15 @@ static const double weights[ELEMENTS] = {
 };
 static const size_t roles[DUSTLIB_ROLE_COUNT] = {C, O, MG, SI, S, CA, FE};
 static size_t bit_checks;
+static bool trace_results;
+static const char *test_suite;
 
 #define LENGTH(array) (sizeof(array) / sizeof((array)[0]))
 
 static void RequireStatus(DustLibStatus actual, DustLibStatus expected, const char *context)
 {
+    if (trace_results)
+        printf("%s\t%s\tstatus\t%d\n", test_suite, context, actual);
     if (actual != expected) {
         fprintf(stderr, "%s: status %d, expected %d\n", context, actual, expected);
         exit(EXIT_FAILURE);
@@ -29,6 +33,8 @@ static void RequireStatus(DustLibStatus actual, DustLibStatus expected, const ch
 
 static void RequireBits(double actual, double expected, const char *context)
 {
+    if (trace_results)
+        printf("%s\t%s\tvalue\t%a\n", test_suite, context, actual);
     if (memcmp(&actual, &expected, sizeof(actual)) != 0) {
         fprintf(stderr, "%s: got %a, expected %a\n", context, actual, expected);
         exit(EXIT_FAILURE);
@@ -180,7 +186,7 @@ static void CheckCondensation(DustLibProfile profile)
                 } else if (source == DUSTLIB_AGB_O_RICH && element == C) {
                     expected = 0.0;
                 } else if (element == O) {
-                    expected = OracleOxygen(refractory, refractory_weights, one_zone);
+                    expected = OracleOxygen(refractory, refractory_weights);
                 } else {
                     const double efficiency = element == C ? 0.5 : (refractory_element ? 0.8 : 0.0);
                     expected = efficiency * ejecta[element];
@@ -243,14 +249,29 @@ static void CheckValidation(void)
     DustLibFree(model);
 }
 
-int main(void)
+int main(int argc, char *argv[])
 {
+    if (argc > 2 || (argc == 2 && strcmp(argv[1], "--trace") != 0)) {
+        fprintf(stderr, "Usage: %s [--trace]\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+    trace_results = argc == 2;
+    if (trace_results)
+        puts("suite\tcheck\ttype\tresult");
+
+    test_suite = "asura-metal-dependent";
     CheckLocal(true);
+    test_suite = "asura-metal-independent";
     CheckLocal(false);
+    test_suite = "one-zone";
     CheckOneZone();
+    test_suite = "asura-condensation";
     CheckCondensation(DUSTLIB_ASURA_LEGACY);
+    test_suite = "one-zone-condensation";
     CheckCondensation(DUSTLIB_ONE_ZONE_LEGACY);
+    test_suite = "validation";
     CheckValidation();
-    printf("%zu exact numerical comparisons passed\n", bit_checks);
+    if (!trace_results)
+        printf("%zu exact numerical comparisons passed\n", bit_checks);
     return EXIT_SUCCESS;
 }

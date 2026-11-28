@@ -11,19 +11,14 @@ make check
 
 Include `include/dustlib.h`, then link `build/libdustlib.a` and `-lm`. The library uses the C standard library and libm. The Makefile accepts `CC`, `AR`, `CPPFLAGS`, `CFLAGS`, and `BUILD_DIR`. One build invocation at a time may use a given `BUILD_DIR`. Changing the compiler command or flags rebuilds the archive.
 
-Use the arithmetic mode corresponding to the host used for the frozen comparisons.
-
-| `ARITHMETIC` | Evaluation order |
-| --- | --- |
-| `portable` (default) | Source expressions evaluated without floating-point reassociation or contraction |
-| `asura-intel` | ASURA with Intel oneAPI 2025.2 `-O2`. Keeps the order of multiplications and divisions in the accretion and SN factors and the oxygen sum used by that build |
-| `one-zone-gcc` | one-zone with GCC 12.3 `-O3 -ffast-math`. Keeps the grouping of the oxygen sum and the growth and destruction products used by its Euler loop |
-
-The arithmetic mode selects rounding order for the named legacy profile. The other profile uses the portable order. The library compiles its formulas and validation with strict floating-point flags to preserve the selected arithmetic and reliably reject nonfinite values.
+The library evaluates the source expressions without floating-point reassociation or contraction. Its compile and test commands append `-fno-fast-math -ffp-contract=off` with GCC or `-fp-model=strict` with Intel oneAPI. Library objects are built without LTO. The library runs in the caller's floating-point environment.
 
 ```sh
-make check BUILD_DIR=build/one-zone ARITHMETIC=one-zone-gcc CC=gcc CFLAGS='-O3 -ffast-math'
-make check BUILD_DIR=build/asura ARITHMETIC=asura-intel CC=icx CFLAGS='-O2'
+make check BUILD_DIR=build/gcc CC=gcc
+make check BUILD_DIR=build/icx CC=icx
+build/gcc/test_dustlib --trace >build/gcc/results.tsv
+build/icx/test_dustlib --trace >build/icx/results.tsv
+cmp build/gcc/results.tsv build/icx/results.tsv
 ```
 
 ## Model setup

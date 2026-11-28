@@ -9,6 +9,6 @@ double OracleLocalFraction(double gas_mass, double metallicity, double sun, bool
 double OracleLocalDiagnostic(double gas_mass, double metallicity, double sun, double sn, bool dependent);
 double OracleOneZoneGrowth(double total, double solid, double z_rel);
 double OracleOneZoneDestruction(double solid, double ism, double sn_rate, double z_rel);
-double OracleOxygen(const double atoms[5], const double weight[5], bool one_zone);
+double OracleOxygen(const double atoms[5], const double weight[5]);
 
 #endif
