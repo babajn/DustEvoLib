@@ -819,6 +819,88 @@ static void CheckSubnormalOxygenBudget(void)
     }
 }
 
+static void CheckThermalSputtering(void)
+{
+    const double density = 1.0e-27;
+    const double temperature = 2.0e6;
+    const double radius = 0.1;
+    const double mass_timescale = 3.4e8 / 3.0;
+    const struct {
+        double density, temperature, radius, dt, exposure;
+        const char *label;
+    } checks[] = {
+        {density, temperature, radius, mass_timescale, 1.0, "one mass timescale"},
+        {2.0 * density, temperature, radius, mass_timescale, 2.0, "double density"},
+        {density, temperature, 2.0 * radius, mass_timescale, 0.5, "double radius"},
+        {density, 4.0 * temperature, radius, mass_timescale, 64.0/33.0, "hot gas suppression"},
+        {density, temperature / 4.0, radius, mass_timescale, 2.0/33.0, "cold gas suppression"},
+        {density, temperature, radius, 1.0e-25 * mass_timescale, 1.0e-25, "small exposure"},
+    };
+    for (size_t i = 0; i < LENGTH(checks); ++i) {
+        double loss = 17.0;
+        RequireStatus(DustLibTryThermalSputteringFraction(checks[i].density, checks[i].temperature,
+            checks[i].radius, checks[i].dt, &loss), DUSTLIB_OK, checks[i].label);
+        RequireReferenceRatio(loss, -expm1(-checks[i].exposure), checks[i].label);
+    }
+
+    double first, second, full;
+    RequireStatus(DustLibTryThermalSputteringFraction(density, temperature, radius,
+        mass_timescale / 3.0, &first), DUSTLIB_OK, "first constant-state step");
+    RequireStatus(DustLibTryThermalSputteringFraction(density, temperature, radius,
+        2.0 * mass_timescale / 3.0, &second), DUSTLIB_OK, "second constant-state step");
+    RequireStatus(DustLibTryThermalSputteringFraction(density, temperature, radius,
+        mass_timescale, &full), DUSTLIB_OK, "full constant-state step");
+    RequireReferenceRatio(first + (1.0 - first) * second, full, "loss agrees under step subdivision");
+
+    const double extreme_small = nextafter(0.0, 1.0);
+    double loss = 17.0;
+    RequireStatus(DustLibTryThermalSputteringFraction(DBL_MAX, DBL_MAX, extreme_small,
+        DBL_MAX, &loss), DUSTLIB_OK, "overflowing exposure");
+    RequireBits(loss, 1.0, "large exposure saturates");
+    RequireStatus(DustLibTryThermalSputteringFraction(extreme_small, extreme_small, DBL_MAX,
+        extreme_small, &loss), DUSTLIB_OK, "underflowing exposure");
+    RequireBits(loss, 0.0, "vanishing exposure saturates");
+    /* The density factor is about 1e327 and the temperature factor about 1e300.
+     * With the chosen step they still give an exposure near one. */
+    RequireStatus(DustLibTryThermalSputteringFraction(1.0e300, 2.0e-114, radius,
+        1.7e-19 / 3.0, &loss), DUSTLIB_OK, "extreme ratios with finite combined exposure");
+    if (fabs(loss - full) > 1.0e-12) {
+        fprintf(stderr, "extreme ratios: got %a, expected %a within 1e-12\n", loss, full);
+        exit(EXIT_FAILURE);
+    }
+
+    const double zeros[][4] = {
+        {0.0, temperature, radius, mass_timescale},
+        {density, 0.0, radius, mass_timescale},
+        {density, temperature, radius, 0.0},
+    };
+    for (size_t i = 0; i < LENGTH(zeros); ++i) {
+        RequireStatus(DustLibTryThermalSputteringFraction(zeros[i][0], zeros[i][1], zeros[i][2],
+            zeros[i][3], &loss), DUSTLIB_OK, "zero sputtering input");
+        RequireBits(loss, 0.0, "zero input gives zero loss");
+    }
+
+    const double invalid[][4] = {
+        {-density, temperature, radius, mass_timescale},
+        {density, -temperature, radius, mass_timescale},
+        {density, temperature, -radius, mass_timescale},
+        {density, temperature, 0.0, mass_timescale},
+        {density, temperature, radius, -mass_timescale},
+        {NAN, temperature, radius, mass_timescale},
+        {0.0, NAN, radius, mass_timescale},
+        {density, temperature, INFINITY, mass_timescale},
+        {density, temperature, radius, INFINITY},
+    };
+    for (size_t i = 0; i < LENGTH(invalid); ++i) {
+        loss = 17.0;
+        RequireStatus(DustLibTryThermalSputteringFraction(invalid[i][0], invalid[i][1], invalid[i][2],
+            invalid[i][3], &loss), DUSTLIB_INVALID_INPUT, "invalid sputtering input");
+        RequireBits(loss, 17.0, "preserve sputtering destination on error");
+    }
+    RequireStatus(DustLibTryThermalSputteringFraction(density, temperature, radius,
+        mass_timescale, NULL), DUSTLIB_INVALID_INPUT, "missing sputtering destination");
+}
+
 int main(int argc, char *argv[])
 {
     if (argc > 2 || (argc == 2 && strcmp(argv[1], "--trace") != 0)) {
@@ -867,6 +949,8 @@ int main(int argc, char *argv[])
     CheckLargeCoupledIncrements();
     test_suite = "subnormal-oxygen-budget";
     CheckSubnormalOxygenBudget();
+    test_suite = "thermal-sputtering";
+    CheckThermalSputtering();
     if (!trace_results)
         printf("%zu exact numerical comparisons passed\n", bit_checks);
     return EXIT_SUCCESS;

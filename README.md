@@ -1,6 +1,6 @@
 # DustEvoLib
 
-DustEvoLib is a standalone C99 library for interstellar dust accretion, supernova destruction, and condensation in stellar ejecta. It implements the legacy models of ASURA `8afe6947db51c49fcabd562813521967f19c2a10` and `dust_one_zone` `c5955e5de2b2ab92e8c9d1918a217bc1790b309f`.
+DustEvoLib is a standalone C99 library for interstellar dust accretion, supernova destruction, thermal sputtering, and condensation in stellar ejecta. It implements the legacy models of ASURA `8afe6947db51c49fcabd562813521967f19c2a10` and `dust_one_zone` `c5955e5de2b2ab92e8c9d1918a217bc1790b309f`.
 
 ## Build and check
 
@@ -42,6 +42,12 @@ For metal-dependent supernova destruction, `DUSTLIB_STANDARD` uses the Asano et 
 The host calls `DustLibTryClassifyAGBEjecta` with the unweighted AGB ejecta in its mass unit. DustEvoLib converts the C and O masses using the configured atomic weights and applies the ASURA number-count floor of `1e-20`. A C/O ratio greater than one is carbon-rich. Other ratios, including NaN, are oxygen-rich.
 
 For carbon-rich AGB ejecta, `DUSTLIB_STANDARD` applies the carbon condensation efficiency to the excess carbon mass `ejecta[C] - 0.75 * ejecta[O]` and floors the resulting finite mass at zero. Ejecta and condensation use the same mass unit.
+
+## Thermal sputtering
+
+`DustLibTryThermalSputteringFraction` takes gas mass density in g cm⁻³, gas temperature in K, representative grain radius in µm, and the step duration in years. It returns the fraction of solid mass lost. For gas density `ρ`, temperature `T`, and radius `a`, the radius timescale is `τₐ = 1.7e8 yr × (a / 0.1 µm) × (1e-27 g cm⁻³ / ρ) × [1 + (2e6 K / T)^2.5]`. The corresponding mass timescale is `τₐ / 3`. For fixed conditions and representative radius, the fraction lost in a duration `Δt` is `-expm1(-3 Δt / τₐ)`. [McKinnon et al. (2017), Eqs. (2)–(3)](https://arxiv.org/abs/1606.02714)
+
+The function takes only these inputs and the output pointer. A zero density, temperature, or duration gives zero loss with a positive radius. Negative or nonfinite inputs and a zero radius return `DUSTLIB_INVALID_INPUT`. The caller sets which gas conditions and duration to use, and applies the returned fraction to its solid inventories.
 
 ## Open questions about the growth model
 

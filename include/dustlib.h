@@ -138,6 +138,11 @@ DustLibStatus DustLibTryDestructionTimescaleDiagnostic(const DustLibModel *model
 DustLibStatus DustLibTryDestructionRate(const DustLibModel *model,
     double solid_msun_pc2, double ism_msun_pc2, double sn_pc2_yr,
     double metallicity_over_solar, double *rate);
+/* Thermal sputtering mass loss in [0, 1] over a step with fixed gas conditions
+ * and representative grain radius. Zero density, temperature, or duration
+ * gives zero loss. Inputs must be finite, with a strictly positive radius. */
+DustLibStatus DustLibTryThermalSputteringFraction(double density_g_cm3,
+    double temperature_K, double grain_radius_um, double dt_years, double *fraction);
 
 /* Use unweighted AGB ejecta in the caller's mass unit with the ASURA
  * 1e-20 number-count floor. A C/O ratio greater than 1 is carbon-rich.
