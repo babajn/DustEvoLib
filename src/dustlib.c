@@ -294,6 +294,54 @@ DustLibStatus DustLibTryDestructionRate(const DustLibModel *model,
     return StoreResult(rate, value, false);
 }
 
+static bool OrdinarySputteringInput(double value)
+{
+    /* With all four inputs in this range, every intermediate stays normal. */
+    return value >= 0x1p-160 && value <= 0x1p160;
+}
+
+static double SputteringExposure(double density_g_cm3, double temperature_K,
+    double grain_radius_um, double dt_years)
+{
+    const double reference_density = 1.0e-27;
+    const double reference_temperature = 2.0e6;
+    const double reference_radius = 0.1;
+    const double reference_time = 1.7e8;
+
+    /* McKinnon et al. (2017), eqs. (2) and (3). The fractional mass
+     * loss rate is three times the fractional radius loss rate. */
+    if (OrdinarySputteringInput(density_g_cm3) && OrdinarySputteringInput(temperature_K) &&
+        OrdinarySputteringInput(grain_radius_um) && OrdinarySputteringInput(dt_years)) {
+        const double suppression = 1.0 + pow(reference_temperature / temperature_K, 2.5);
+        return 3.0 * (dt_years / reference_time) * (density_g_cm3 / reference_density) *
+            (reference_radius / grain_radius_um) / suppression;
+    }
+
+    /* Density and temperature factors can cancel even when their ordinary
+     * ratios overflow or underflow. Evaluate their combined scale in log space. */
+    const double log_power = 2.5 * (log(reference_temperature) - log(temperature_K));
+    const double log_suppression = fmax(log_power, 0.0) + log1p(exp(-fabs(log_power)));
+    const double log_exposure = log(3.0 * reference_radius / (reference_time * reference_density)) +
+        log(dt_years) + log(density_g_cm3) - log(grain_radius_um) - log_suppression;
+    return log_exposure >= log(DBL_MAX) ? INFINITY : exp(log_exposure);
+}
+
+DustLibStatus DustLibTryThermalSputteringFraction(double density_g_cm3,
+    double temperature_K, double grain_radius_um, double dt_years, double *fraction)
+{
+    if (!fraction || !FiniteNonnegative(density_g_cm3) || !FiniteNonnegative(temperature_K) ||
+        !FinitePositive(grain_radius_um) || !FiniteNonnegative(dt_years))
+        return DUSTLIB_INVALID_INPUT;
+
+    if (density_g_cm3 == 0.0 || temperature_K == 0.0 || dt_years == 0.0) {
+        *fraction = 0.0;
+        return DUSTLIB_OK;
+    }
+
+    const double exposure = SputteringExposure(density_g_cm3, temperature_K, grain_radius_um, dt_years);
+    return StoreResult(fraction, -expm1(-exposure), false);
+}
+
 DustLibStatus DustLibTryClassifyAGBEjecta(const DustLibModel *model,
     const double *ejecta, DustLibSource *source)
 {
