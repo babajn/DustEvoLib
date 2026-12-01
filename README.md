@@ -62,7 +62,7 @@ cmp build/gcc/results.tsv build/icx/results.tsv
 τ = τ₀ × (Z_ref / Z) × (100 cm⁻³ / n_H) × sqrt(50 K / T)
 ```
 
-です。`τ₀ = accretion_timescale_yr`、`Z` は金属の質量分率（絶対値）です。水素密度の扱いと既定の参照金属量 `Z_ref = 0.02` は Asano et al. (2013) に従います。[Asano et al. (2013), §2.3 and Eq. (20)](https://arxiv.org/pdf/1206.0817#page=4)
+です。`τ₀ = accretion_timescale_yr`、`Z` は金属の質量分率（絶対値）です。水素密度の扱いと既定の参照金属量 `Z_ref = 0.02` は Asano et al. (2013) に従います。[Asano et al. (2013), §2.3 and Eq. (20)](https://ui.adsabs.harvard.edu/abs/2013EP%26S...65..213A/abstract)
 
 `DustLibLocalParams.growth_mode` に `DUSTLIB_GROWTH_COLD_FRACTION` を指定すると、冷たいガスの割合を使うモードになります。割合の既定値は 0.1 で、[0, 1] の値を受け付けます。このモードでは `n_H = 100 cm⁻³`、`T = 50 K` で時間尺度を評価します。`DustLibAccretionInput.metallicity_over_solar` に元素レイアウトの太陽金属質量分率を掛けて絶対値の `Z` を求め、`τ₀ × (Z_ref / Z)` に用います。
 
@@ -76,7 +76,7 @@ cmp build/gcc/results.tsv build/icx/results.tsv
 
 - **難揮発性元素**: Mg、Si、S、Ca、Fe の陽的 Euler 増分は、それぞれ対応する気相の量で上限を設けます。
 - **酸素**: 酸素の要求量は、この元素順で `16 × sum(Δ_j / A_j)` です（`A_j` は設定した原子量）。酸素が足りない場合は、寄与するすべての難揮発性元素の増分に同じ縮小率を掛けます。初期の固相酸素がゼロでも酸素は固相に入れます。
-- **炭素**: 炭素は他と独立に、枯渇因子 `max(0, 1 - solid_C / (carbon_max_fraction × total_C))` と同じ成長時間尺度で成長します。Jenkins (2009) の Table 4 は `δ_C(F*=1) = -0.213` dex を与えます。対応する気相の割合は `10^δ_C` なので、既定の最大固相割合は `1 - 10^(-0.213) = 0.38764960827522654` です。[Jenkins (2009), Table 4](https://arxiv.org/pdf/0905.3173#page=43) `DustLibLocalParams.carbon_max_fraction` で 0 から 1 の間に設定できます。炭素量がすでにその上限を超えている場合、成長はゼロです。
+- **炭素**: 炭素は他と独立に、枯渇因子 `max(0, 1 - solid_C / (carbon_max_fraction × total_C))` と同じ成長時間尺度で成長します。Jenkins (2009) の Table 4 は `δ_C(F*=1) = -0.213` dex を与えます。対応する気相の割合は `10^δ_C` なので、既定の最大固相割合は `1 - 10^(-0.213) = 0.38764960827522654` です。[Jenkins (2009), Table 4](https://ui.adsabs.harvard.edu/abs/2009ApJ...700.1299J/abstract) `DustLibLocalParams.carbon_max_fraction` で 0 から 1 の間に設定できます。炭素量がすでにその上限を超えている場合、成長はゼロです。
 
 物理的に妥当な初期量であれば、有限の増分を固相質量に binary64 で加えても上限を超えません。オプションの診断出力は、元素ロールごとの上限の適用と酸素による縮小を報告します。全質量を超えた量は、時間ステップがゼロでも数えます。
 
@@ -100,7 +100,7 @@ cmp build/gcc/results.tsv build/icx/results.tsv
 τₐ = 1.7e8 yr × (a / 0.1 µm) × (1e-27 g cm⁻³ / ρ) × [1 + (2e6 K / T)^2.5]
 ```
 
-で、対応する質量の時間尺度は `τₐ / 3` です。条件と代表半径を固定したとき、時間 `Δt` の間に失われる割合は `-expm1(-3 Δt / τₐ)` です。[McKinnon et al. (2017), Eqs. (2)–(3)](https://arxiv.org/abs/1606.02714)
+で、対応する質量の時間尺度は `τₐ / 3` です。条件と代表半径を固定したとき、時間 `Δt` の間に失われる割合は `-expm1(-3 Δt / τₐ)` です。[McKinnon et al. (2017), Eqs. (2)–(3)](https://ui.adsabs.harvard.edu/abs/2017MNRAS.468.1505M/abstract)
 
 半径が正であれば、密度、温度、時間のいずれかがゼロのとき損失はゼロです。負または非有限の入力と半径ゼロは `DUSTLIB_INVALID_INPUT` を返します。どのガス条件と時間を使うかは呼び出し側が決め、返された割合を各元素の固相量に適用します。
 
@@ -112,7 +112,7 @@ cmp build/gcc/results.tsv build/icx/results.tsv
 
 ## 成長モデルの未解決点
 
-- 硫黄は現在、酸素の要求量に寄与しています。観測される硫黄の枯渇は視線ごとに異なり、酸素を含まないグレインで成長するなら酸素収支への寄与は変わります。[Jenkins (2009), §9](https://arxiv.org/pdf/0905.3173)
+- 硫黄は現在、酸素の要求量に寄与しています。観測される硫黄の枯渇は視線ごとに異なり、酸素を含まないグレインで成長するなら酸素収支への寄与は変わります。[Jenkins (2009), §9](https://ui.adsabs.harvard.edu/abs/2009ApJ...700.1299J/abstract)
 - Baba2023 の計算では、鉄の枯渇が Jenkins の比較より弱いままです。全元素で共通の降着時間尺度を使っていることが一因の可能性があります。降着時間尺度の影響と、恒星からの鉄の注入や超新星破壊の影響を切り分ける必要があります。
 
 ## 参考文献
