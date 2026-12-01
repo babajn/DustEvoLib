@@ -112,26 +112,27 @@ $`Z`$ は `DustLibAccretionInput.metallicity_over_solar` に元素レイアウ�
 
 `DustLibTryAccretionIncrements` は、標準プロファイルで年単位の有限ステップ $`\Delta t`$ における結合した成長量 $`\Delta_j`$ を返します。全質量、固相質量、増分は設定した元素レイアウトに従い、同じ質量単位を使います。
 
-- **難揮発性元素**: Mg、Si、S、Ca、Fe の陽的 Euler 増分は、それぞれ対応する気相の量で上限を設けます。
+**難揮発性元素**: Mg、Si、S、Ca、Fe の陽的 Euler 増分は、それぞれ対応する気相の量で上限を設けます。
 
-  ```math
-  \Delta_j = \min\left[\left(1 - \frac{M_{\mathrm{d},j}}{M_j}\right)\frac{M_{\mathrm{d},j}}{\tau_{\mathrm{acc}}}\Delta t,\ M_j - M_{\mathrm{d},j}\right]
-  ```
+```math
+\Delta_j = \min\left[\left(1 - \frac{M_{\mathrm{d},j}}{M_j}\right)\frac{M_{\mathrm{d},j}}{\tau_{\mathrm{acc}}}\Delta t,\ M_j - M_{\mathrm{d},j}\right]
+```
 
-- **酸素**: 酸素の要求量は、$`A_j`$ を設定した原子量として
+**酸素**: 酸素の要求量は、$`A_j`$ を設定した原子量として
 
-  ```math
-  \Delta_{\mathrm{O}} = 16 \sum_{j \in \{\mathrm{Mg,Si,S,Ca,Fe}\}} \frac{\Delta_j}{A_j}
-  ```
+```math
+\Delta_{\mathrm{O}} = 16 \sum_{j \in \{\mathrm{Mg,Si,S,Ca,Fe}\}} \frac{\Delta_j}{A_j}
+```
 
-  です。酸素が足りない場合は、寄与するすべての難揮発性元素の増分に同じ縮小率を掛けます。初期の固相酸素がゼロでも酸素は固相に入れます。
-- **炭素**: 炭素は他と独立に、同じ成長時間尺度と次の枯渇因子で成長します。
+です。酸素が足りない場合は、寄与するすべての難揮発性元素の増分に同じ縮小率を掛けます。初期の固相酸素がゼロでも酸素は固相に入れます。
 
-  ```math
-  \max\left(0,\ 1 - \frac{M_{\mathrm{d,C}}}{f_{\mathrm{C,max}} M_{\mathrm{C}}}\right)
-  ```
+**炭素**: 炭素は他と独立に、同じ成長時間尺度と次の枯渇因子で成長します。
 
-  $`f_{\mathrm{C,max}}`$ は `DustLibLocalParams.carbon_max_fraction` で、0 から 1 の間に設定できます。Jenkins (2009) の Table 4 は $`\delta_{\mathrm{C}}(F_*=1) = -0.213`$ dex を与えます。対応する気相の割合は $`10^{\delta_{\mathrm{C}}}`$ なので、既定値は $`f_{\mathrm{C,max}} = 1 - 10^{-0.213} = 0.38764960827522654`$ です。[Jenkins (2009), Table 4](https://ui.adsabs.harvard.edu/abs/2009ApJ...700.1299J/abstract) 炭素量がすでにその上限を超えている場合、成長はゼロです。
+```math
+\max\left(0,\ 1 - \frac{M_{\mathrm{d,C}}}{f_{\mathrm{C,max}} M_{\mathrm{C}}}\right)
+```
+
+$`f_{\mathrm{C,max}}`$ は `DustLibLocalParams.carbon_max_fraction` で、0 から 1 の間に設定できます。Jenkins (2009) の Table 4 は $`\delta_{\mathrm{C}}(F_*=1) = -0.213`$ dex を与えます。対応する気相の割合は $`10^{\delta_{\mathrm{C}}}`$ なので、既定値は $`f_{\mathrm{C,max}} = 1 - 10^{-0.213} = 0.38764960827522654`$ です。[Jenkins (2009), Table 4](https://ui.adsabs.harvard.edu/abs/2009ApJ...700.1299J/abstract) 炭素量がすでにその上限を超えている場合、成長はゼロです。
 
 物理的に妥当な初期量であれば、有限の増分を固相質量に binary64 で加えても上限を超えません。オプションの診断出力は、元素ロールごとの上限の適用と酸素による縮小を報告します。全質量を超えた量は、時間ステップがゼロでも数えます。
 
