@@ -52,6 +52,31 @@ cmp build/gcc/results.tsv build/icx/results.tsv
 
 ## 物理過程
 
+### 支配方程式
+
+DustEvoLib は元素ごとに固相（ダスト）の質量を追います。元素 $i$ の全質量（気相＋固相）を $M_i$、そのうち固相の質量を $M_{\mathrm{d},i}$ とすると、ダストの質量は次の式に従って変化します。
+
+$$
+\frac{dM_{\mathrm{d},i}}{dt}
+= \underbrace{\sum_s \dot{M}^{\mathrm{cond}}_{i,s}}_{\text{凝縮}}
++ \underbrace{\left(1 - \frac{M_{\mathrm{d},i}}{M_i}\right)\frac{M_{\mathrm{d},i}}{\tau_{\mathrm{acc}}}}_{\text{降着成長}}
+- \underbrace{\frac{M_{\mathrm{d},i}}{\tau_{\mathrm{SN}}}}_{\text{SN 破壊}}
+- \underbrace{\frac{M_{\mathrm{d},i}}{\tau_{\mathrm{sp}}}}_{\text{熱スパッタリング}}
+- \underbrace{\frac{M_{\mathrm{d},i}}{M_{\mathrm{gas}}}\,\psi}_{\text{星形成による消費}}
+$$
+
+各項の意味と、ライブラリが返す量は次のとおりです。
+
+| 項 | 意味 | ライブラリが返す量 |
+| --- | --- | --- |
+| 凝縮 | 発生源 $s$（SN II、SN Ia、炭素過剰／酸素過剰の AGB 星）の放出物 $\dot{M}^{\mathrm{ej}}_{i,s}$ のうち固相になる量。多くの元素では凝縮効率 $f_{i,s}$ を用いて $\dot{M}^{\mathrm{cond}}_{i,s} = f_{i,s}\,\dot{M}^{\mathrm{ej}}_{i,s}$ | 放出物に対する凝縮量 |
+| 降着成長 | 気相の金属がダストに付着して成長する。$\tau_{\mathrm{acc}}$ は降着の時間尺度 | 時間尺度 $\tau_{\mathrm{acc}}$、成長率、有限ステップの増分 |
+| SN 破壊 | 超新星衝撃波によるダストの破壊。$\tau_{\mathrm{SN}} = M_{\mathrm{gas}} / (\epsilon\, m_{\mathrm{swept}}\, R_{\mathrm{SN}})$（$\epsilon$: 破壊効率、$m_{\mathrm{swept}}$: SN 1 回あたりの掃引質量、$R_{\mathrm{SN}}$: SN 率） | SN 1 回あたりの破壊割合、破壊率、時間尺度 |
+| 熱スパッタリング | 高温ガス中でイオンの衝突によりグレインが削られる。$\tau_{\mathrm{sp}} = \tau_a / 3$ | ステップ中に失われる質量の割合 |
+| 星形成による消費 | 星形成率 $\psi$ に比例してガスとともにダストが星に取り込まれる | なし（呼び出し側で扱う） |
+
+ライブラリは各項を個別に返すだけで、この式の時間積分、放出物の重み付け、星形成による消費は呼び出し側が担います。局所プロファイル（粒子ごとの計算）では、SN 破壊を連続的な率ではなく SN 1 回相当あたりの破壊割合として返します。冷たいガスの割合を使うモードでは、降着成長の項にその割合が掛かります。以下では各項を順に説明します。
+
 ### 降着成長
 
 #### 時間尺度
