@@ -81,27 +81,57 @@ DustEvoLib は元素ごとに固相（ダスト）の質量を追います。元
 
 #### 時間尺度
 
-`DUSTLIB_STANDARD` の既定は、密度と温度のしきい値つきの局所成長計算（`DUSTLIB_GROWTH_LOCAL_THRESHOLDS`）です。`DustLibAccretionInput.density_cm3` には水素原子核の数密度を与えます。cgs 単位では `n_H = ρ X_H / m_H` です。ここで `ρ` はガスの全質量密度、`X_H` は水素の質量分率、`m_H` は水素原子の質量です。時間尺度は
+`DUSTLIB_STANDARD` の既定は、密度と温度のしきい値つきの局所成長計算（`DUSTLIB_GROWTH_LOCAL_THRESHOLDS`）です。`DustLibAccretionInput.density_cm3` には水素原子核の数密度 $`n_{\mathrm{H}}`$ を与えます。cgs 単位では
 
+```math
+n_{\mathrm{H}} = \frac{\rho X_{\mathrm{H}}}{m_{\mathrm{H}}}
 ```
-τ = τ₀ × (Z_ref / Z) × (100 cm⁻³ / n_H) × sqrt(50 K / T)
+
+です。ここで $`\rho`$ はガスの全質量密度、$`X_{\mathrm{H}}`$ は水素の質量分率、$`m_{\mathrm{H}}`$ は水素原子の質量です。時間尺度は
+
+```math
+\tau_{\mathrm{acc}} = \tau_0 \left(\frac{Z_{\mathrm{ref}}}{Z}\right) \left(\frac{100\ \mathrm{cm^{-3}}}{n_{\mathrm{H}}}\right) \left(\frac{50\ \mathrm{K}}{T}\right)^{1/2}
 ```
 
-です。`τ₀ = accretion_timescale_yr`、`Z` は金属の質量分率（絶対値）です。水素密度の扱いと既定の参照金属量 `Z_ref = 0.02` は Asano et al. (2013) に従います。[Asano et al. (2013), §2.3 and Eq. (20)](https://ui.adsabs.harvard.edu/abs/2013EP%26S...65..213A/abstract)
+です。$`\tau_0`$ は `accretion_timescale_yr`、$`Z`$ は金属の質量分率（絶対値）です。水素密度の扱いと既定の参照金属量 $`Z_{\mathrm{ref}} = 0.02`$ は Asano et al. (2013) に従います。[Asano et al. (2013), §2.3 and Eq. (20)](https://ui.adsabs.harvard.edu/abs/2013EP%26S...65..213A/abstract)
 
-`DustLibLocalParams.growth_mode` に `DUSTLIB_GROWTH_COLD_FRACTION` を指定すると、冷たいガスの割合を使うモードになります。割合の既定値は 0.1 で、[0, 1] の値を受け付けます。このモードでは `n_H = 100 cm⁻³`、`T = 50 K` で時間尺度を評価します。`DustLibAccretionInput.metallicity_over_solar` に元素レイアウトの太陽金属質量分率を掛けて絶対値の `Z` を求め、`τ₀ × (Z_ref / Z)` に用います。
+`DustLibLocalParams.growth_mode` に `DUSTLIB_GROWTH_COLD_FRACTION` を指定すると、冷たいガスの割合 $`f_{\mathrm{cold}}`$ を使うモードになります。$`f_{\mathrm{cold}}`$ の既定値は 0.1 で、[0, 1] の値を受け付けます。このモードでは $`n_{\mathrm{H}} = 100\ \mathrm{cm^{-3}}`$、$`T = 50\ \mathrm{K}`$ で時間尺度を評価し、成長率に $`f_{\mathrm{cold}}`$ を掛けます。
 
-どちらの標準モードでも、`Z_ref` は `DustLibLocalParams.accretion_reference_metal_mass_fraction` で上書きできます。値は有限で (0, 1] の範囲でなければなりません。ガス金属量がゼロの場合、他の条件を満たす計算は無限大の時間尺度とゼロの成長を返します。これらのモードでは、負または非有限の金属量は不正な入力です。`1 - solid / total` は非負に制限します。
+```math
+\tau_{\mathrm{acc}} = \tau_0 \frac{Z_{\mathrm{ref}}}{Z}, \qquad
+\dot{M}_{\mathrm{d},i}^{\mathrm{acc}} = f_{\mathrm{cold}} \left(1 - \frac{M_{\mathrm{d},i}}{M_i}\right) \frac{M_{\mathrm{d},i}}{\tau_{\mathrm{acc}}}
+```
 
-金属量に依存しないモデルでは、しきい値を適用したあと、設定した固定の時間尺度を使います。ASURA レガシープロファイルは局所時間尺度に設定された太陽質量分率を使い、one-zone レガシープロファイルは `2.0e7 yr / (Z / Z_sun)` のままです。
+$`Z`$ は `DustLibAccretionInput.metallicity_over_solar` に元素レイアウトの太陽金属質量分率を掛けて求めます。
+
+どちらの標準モードでも、$`Z_{\mathrm{ref}}`$ は `DustLibLocalParams.accretion_reference_metal_mass_fraction` で上書きできます。値は有限で (0, 1] の範囲でなければなりません。ガス金属量がゼロの場合、他の条件を満たす計算は無限大の時間尺度とゼロの成長を返します。これらのモードでは、負または非有限の金属量は不正な入力です。$`1 - M_{\mathrm{d},i}/M_i`$ は非負に制限します。
+
+金属量に依存しないモデルでは、しきい値を適用したあと、設定した固定の時間尺度を使います。ASURA レガシープロファイルは局所時間尺度に設定された太陽質量分率を使います。one-zone レガシープロファイルは $`\tau_{\mathrm{acc}} = 2.0\times10^{7}\ \mathrm{yr}\,/\,(Z/Z_\odot)`$ のままで、成長率に係数 0.1 を掛けます。
 
 #### 有限ステップの成長量
 
-`DustLibTryAccretionIncrements` は、標準プロファイルで年単位の有限ステップにおける結合した成長量を返します。全質量、固相質量、増分は設定した元素レイアウトに従い、同じ質量単位を使います。
+`DustLibTryAccretionIncrements` は、標準プロファイルで年単位の有限ステップ $`\Delta t`$ における結合した成長量 $`\Delta_j`$ を返します。全質量、固相質量、増分は設定した元素レイアウトに従い、同じ質量単位を使います。
 
 - **難揮発性元素**: Mg、Si、S、Ca、Fe の陽的 Euler 増分は、それぞれ対応する気相の量で上限を設けます。
-- **酸素**: 酸素の要求量は、この元素順で `16 × sum(Δ_j / A_j)` です（`A_j` は設定した原子量）。酸素が足りない場合は、寄与するすべての難揮発性元素の増分に同じ縮小率を掛けます。初期の固相酸素がゼロでも酸素は固相に入れます。
-- **炭素**: 炭素は他と独立に、枯渇因子 `max(0, 1 - solid_C / (carbon_max_fraction × total_C))` と同じ成長時間尺度で成長します。Jenkins (2009) の Table 4 は `δ_C(F*=1) = -0.213` dex を与えます。対応する気相の割合は `10^δ_C` なので、既定の最大固相割合は `1 - 10^(-0.213) = 0.38764960827522654` です。[Jenkins (2009), Table 4](https://ui.adsabs.harvard.edu/abs/2009ApJ...700.1299J/abstract) `DustLibLocalParams.carbon_max_fraction` で 0 から 1 の間に設定できます。炭素量がすでにその上限を超えている場合、成長はゼロです。
+
+  ```math
+  \Delta_j = \min\left[\left(1 - \frac{M_{\mathrm{d},j}}{M_j}\right)\frac{M_{\mathrm{d},j}}{\tau_{\mathrm{acc}}}\Delta t,\ M_j - M_{\mathrm{d},j}\right]
+  ```
+
+- **酸素**: 酸素の要求量は、$`A_j`$ を設定した原子量として
+
+  ```math
+  \Delta_{\mathrm{O}} = 16 \sum_{j \in \{\mathrm{Mg,Si,S,Ca,Fe}\}} \frac{\Delta_j}{A_j}
+  ```
+
+  です。酸素が足りない場合は、寄与するすべての難揮発性元素の増分に同じ縮小率を掛けます。初期の固相酸素がゼロでも酸素は固相に入れます。
+- **炭素**: 炭素は他と独立に、同じ成長時間尺度と次の枯渇因子で成長します。
+
+  ```math
+  \max\left(0,\ 1 - \frac{M_{\mathrm{d,C}}}{f_{\mathrm{C,max}} M_{\mathrm{C}}}\right)
+  ```
+
+  $`f_{\mathrm{C,max}}`$ は `DustLibLocalParams.carbon_max_fraction` で、0 から 1 の間に設定できます。Jenkins (2009) の Table 4 は $`\delta_{\mathrm{C}}(F_*=1) = -0.213`$ dex を与えます。対応する気相の割合は $`10^{\delta_{\mathrm{C}}}`$ なので、既定値は $`f_{\mathrm{C,max}} = 1 - 10^{-0.213} = 0.38764960827522654`$ です。[Jenkins (2009), Table 4](https://ui.adsabs.harvard.edu/abs/2009ApJ...700.1299J/abstract) 炭素量がすでにその上限を超えている場合、成長はゼロです。
 
 物理的に妥当な初期量であれば、有限の増分を固相質量に binary64 で加えても上限を超えません。オプションの診断出力は、元素ロールごとの上限の適用と酸素による縮小を報告します。全質量を超えた量は、時間ステップがゼロでも数えます。
 
@@ -109,31 +139,49 @@ DustEvoLib は元素ごとに固相（ダスト）の質量を追います。元
 
 ### 超新星衝撃波による破壊
 
-金属量に依存する超新星破壊では、`DUSTLIB_STANDARD` は局所イベントと連続的な率の両方に Asano et al. (2013) の掃引質量を使います。太陽質量単位の掃引質量は
+SN 破壊の時間尺度は
 
-```
-1535 × n_SN^(-0.202) × (Z/Z_sun + 0.039)^(-0.289)
+```math
+\tau_{\mathrm{SN}} = \frac{M_{\mathrm{gas}}}{\epsilon\, m_{\mathrm{swept}}\, R_{\mathrm{SN}}}
 ```
 
-です。標準プロファイルは `n_SN` を `DustLibLocalParams.sn_ambient_density_cm3` から読みます。既定値は `1.0` で、使用時には正の有限値でなければなりません。one-zone レガシーモデルは同じ式を既存の固定密度 `1.0` で使います。ASURA レガシーモデルは `+0.39` の式のままです。
+です（$`\epsilon`$: 破壊効率、$`m_{\mathrm{swept}}`$: SN 1 回あたりの掃引質量、$`R_{\mathrm{SN}}`$: SN 率）。金属量に依存する超新星破壊では、`DUSTLIB_STANDARD` は局所イベントと連続的な率の両方に Asano et al. (2013) の掃引質量を使います。
+
+```math
+\frac{m_{\mathrm{swept}}}{M_\odot} = 1535\, \left(\frac{n_{\mathrm{SN}}}{\mathrm{cm^{-3}}}\right)^{-0.202} \left(\frac{Z}{Z_\odot} + 0.039\right)^{-0.289}
+```
+
+標準プロファイルは $`n_{\mathrm{SN}}`$ を `DustLibLocalParams.sn_ambient_density_cm3` から読みます。既定値は 1.0 で、使用時には正の有限値でなければなりません。one-zone レガシーモデルは同じ式を固定密度 $`n_{\mathrm{SN}} = 1.0`$、$`\epsilon = 0.1`$ で使います。ASURA レガシーモデルは定数項が 0.039 ではなく 0.39 の式のままです。
 
 ### 熱スパッタリング
 
-`DustLibTryThermalSputteringFraction` は、ガスの質量密度 [g cm⁻³]、ガス温度 [K]、代表的なグレイン半径 [µm]、ステップの長さ [yr] を受け取り、失われる固相質量の割合を返します。モデルは引数に取りません。ガス密度 `ρ`、温度 `T`、半径 `a` に対して、半径の時間尺度は
+`DustLibTryThermalSputteringFraction` は、ガスの質量密度 [g cm⁻³]、ガス温度 [K]、代表的なグレイン半径 [µm]、ステップの長さ [yr] を受け取り、失われる固相質量の割合を返します。モデルは引数に取りません。ガス密度 $`\rho`$、温度 $`T`$、半径 $`a`$ に対して、半径の時間尺度は
 
-```
-τₐ = 1.7e8 yr × (a / 0.1 µm) × (1e-27 g cm⁻³ / ρ) × [1 + (2e6 K / T)^2.5]
+```math
+\tau_a = 1.7\times10^{8}\ \mathrm{yr} \left(\frac{a}{0.1\ \mu\mathrm{m}}\right) \left(\frac{10^{-27}\ \mathrm{g\,cm^{-3}}}{\rho}\right) \left[1 + \left(\frac{2\times10^{6}\ \mathrm{K}}{T}\right)^{2.5}\right]
 ```
 
-で、対応する質量の時間尺度は `τₐ / 3` です。条件と代表半径を固定したとき、時間 `Δt` の間に失われる割合は `-expm1(-3 Δt / τₐ)` です。[McKinnon et al. (2017), Eqs. (2)–(3)](https://ui.adsabs.harvard.edu/abs/2017MNRAS.468.1505M/abstract)
+で、対応する質量の時間尺度は $`\tau_{\mathrm{sp}} = \tau_a / 3`$ です。条件と代表半径を固定したとき、時間 $`\Delta t`$ の間に失われる割合は
+
+```math
+\frac{\Delta M_{\mathrm{d}}}{M_{\mathrm{d}}} = 1 - \exp\left(-\frac{3\,\Delta t}{\tau_a}\right)
+```
+
+です（実装では `-expm1(-3 Δt / τₐ)` で評価します）。[McKinnon et al. (2017), Eqs. (2)–(3)](https://ui.adsabs.harvard.edu/abs/2017MNRAS.468.1505M/abstract)
 
 半径が正であれば、密度、温度、時間のいずれかがゼロのとき損失はゼロです。負または非有限の入力と半径ゼロは `DUSTLIB_INVALID_INPUT` を返します。どのガス条件と時間を使うかは呼び出し側が決め、返された割合を各元素の固相量に適用します。
 
 ### 恒星放出物中での凝縮
 
-ホストは、重み付け前の AGB 放出物をホストの質量単位で `DustLibTryClassifyAGBEjecta` に渡します。DustEvoLib は設定した原子量で C と O の質量を個数に換算し、ASURA と同じ個数の下限 `1e-20` を適用します。C/O 比が 1 より大きければ炭素過剰、それ以外（NaN を含む）は酸素過剰とします。
+ホストは、重み付け前の AGB 放出物をホストの質量単位で `DustLibTryClassifyAGBEjecta` に渡します。DustEvoLib は設定した原子量で C と O の質量を個数に換算し、ASURA と同じ個数の下限 $`10^{-20}`$ を適用します。C/O 比が 1 より大きければ炭素過剰、それ以外（NaN を含む）は酸素過剰とします。
 
-炭素過剰の AGB 放出物では、`DUSTLIB_STANDARD` は過剰炭素の質量 `ejecta[C] - 0.75 * ejecta[O]` に炭素の凝縮効率を掛け、得られた有限の質量を下限ゼロで切ります。放出物と凝縮量は同じ質量単位です。
+炭素過剰の AGB 放出物では、`DUSTLIB_STANDARD` は過剰炭素の質量に炭素の凝縮効率 $`f_{\mathrm{C}}`$ を掛け、下限ゼロで切ります。
+
+```math
+M^{\mathrm{cond}}_{\mathrm{C}} = \max\left[0,\ f_{\mathrm{C}} \left(M^{\mathrm{ej}}_{\mathrm{C}} - 0.75\, M^{\mathrm{ej}}_{\mathrm{O}}\right)\right]
+```
+
+放出物と凝縮量は同じ質量単位です。
 
 ## 成長モデルの未解決点
 
