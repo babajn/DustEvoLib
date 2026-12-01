@@ -110,18 +110,18 @@ $`Z`$ は `DustLibAccretionInput.metallicity_over_solar` に元素レイアウ�
 
 #### 有限ステップの成長量
 
-`DustLibTryAccretionIncrements` は、標準プロファイルで年単位の有限ステップ $`\Delta t`$ における結合した成長量 $`\Delta_j`$ を返します。全質量、固相質量、増分は設定した元素レイアウトに従い、同じ質量単位を使います。
+`DustLibTryAccretionIncrements` は、標準プロファイルで年単位の有限ステップ $`\Delta t`$ における結合した成長量 $`\Delta_i`$ を返します。全質量、固相質量、増分は設定した元素レイアウトに従い、同じ質量単位を使います。
 
 **難揮発性元素**: Mg、Si、S、Ca、Fe の陽的 Euler 増分は、それぞれ対応する気相の量で上限を設けます。
 
 ```math
-\Delta_j = \min\left[\left(1 - \frac{M_{\mathrm{d},j}}{M_j}\right)\frac{M_{\mathrm{d},j}}{\tau_{\mathrm{acc}}}\Delta t,\ M_j - M_{\mathrm{d},j}\right]
+\Delta_i = \min\left[\left(1 - \frac{M_{\mathrm{d},i}}{M_i}\right)\frac{M_{\mathrm{d},i}}{\tau_{\mathrm{acc}}}\Delta t,\ M_i - M_{\mathrm{d},i}\right], \qquad i \in \{\mathrm{Mg, Si, S, Ca, Fe}\}
 ```
 
 **酸素**: 酸素の要求量は、$`A_j`$ を設定した原子量として
 
 ```math
-\Delta_{\mathrm{O}} = 16 \sum_{j \in \{\mathrm{Mg,Si,S,Ca,Fe}\}} \frac{\Delta_j}{A_j}
+\Delta_{\mathrm{O}} = 16 \sum_{j \in \{\mathrm{Mg, Si, S, Ca, Fe}\}} \frac{\Delta_j}{A_j}
 ```
 
 です。酸素が足りない場合は、寄与するすべての難揮発性元素の増分に同じ縮小率を掛けます。初期の固相酸素がゼロでも酸素は固相に入れます。
@@ -129,7 +129,7 @@ $`Z`$ は `DustLibAccretionInput.metallicity_over_solar` に元素レイアウ�
 **炭素**: 炭素は他と独立に、同じ成長時間尺度と次の枯渇因子で成長します。
 
 ```math
-\max\left(0,\ 1 - \frac{M_{\mathrm{d,C}}}{f_{\mathrm{C,max}} M_{\mathrm{C}}}\right)
+\max\left(0,\ 1 - \frac{M_{\mathrm{d},\mathrm{C}}}{f_{\mathrm{C,max}}\, M_{\mathrm{C}}}\right)
 ```
 
 $`f_{\mathrm{C,max}}`$ は `DustLibLocalParams.carbon_max_fraction` で、0 から 1 の間に設定できます。Jenkins (2009) の Table 4 は $`\delta_{\mathrm{C}}(F_*=1) = -0.213`$ dex を与えます。対応する気相の割合は $`10^{\delta_{\mathrm{C}}}`$ なので、既定値は $`f_{\mathrm{C,max}} = 1 - 10^{-0.213} = 0.38764960827522654`$ です。[Jenkins (2009), Table 4](https://ui.adsabs.harvard.edu/abs/2009ApJ...700.1299J/abstract) 炭素量がすでにその上限を超えている場合、成長はゼロです。
@@ -165,7 +165,7 @@ SN 破壊の時間尺度は
 で、対応する質量の時間尺度は $`\tau_{\mathrm{sp}} = \tau_a / 3`$ です。条件と代表半径を固定したとき、時間 $`\Delta t`$ の間に失われる割合は
 
 ```math
-\frac{\Delta M_{\mathrm{d}}}{M_{\mathrm{d}}} = 1 - \exp\left(-\frac{3\,\Delta t}{\tau_a}\right)
+\frac{\Delta M_{\mathrm{d},i}}{M_{\mathrm{d},i}} = 1 - \exp\left(-\frac{3\,\Delta t}{\tau_a}\right)
 ```
 
 です（実装では `-expm1(-3 Δt / τₐ)` で評価します）。[McKinnon et al. (2017), Eqs. (2)–(3)](https://ui.adsabs.harvard.edu/abs/2017MNRAS.468.1505M/abstract)
@@ -176,10 +176,10 @@ SN 破壊の時間尺度は
 
 ホストは、重み付け前の AGB 放出物をホストの質量単位で `DustLibTryClassifyAGBEjecta` に渡します。DustEvoLib は設定した原子量で C と O の質量を個数に換算し、ASURA と同じ個数の下限 $`10^{-20}`$ を適用します。C/O 比が 1 より大きければ炭素過剰、それ以外（NaN を含む）は酸素過剰とします。
 
-炭素過剰の AGB 放出物では、`DUSTLIB_STANDARD` は過剰炭素の質量に炭素の凝縮効率 $`f_{\mathrm{C}}`$ を掛け、下限ゼロで切ります。
+炭素過剰の AGB 放出物では、`DUSTLIB_STANDARD` は過剰炭素の質量に炭素の凝縮効率 $`f_{\mathrm{C},s}`$ を掛け、下限ゼロで切ります（$`s`$ は炭素過剰の AGB 星）。
 
 ```math
-M^{\mathrm{cond}}_{\mathrm{C}} = \max\left[0,\ f_{\mathrm{C}} \left(M^{\mathrm{ej}}_{\mathrm{C}} - 0.75\, M^{\mathrm{ej}}_{\mathrm{O}}\right)\right]
+\dot{M}^{\mathrm{cond}}_{\mathrm{C},s} = \max\left[0,\ f_{\mathrm{C},s} \left(\dot{M}^{\mathrm{ej}}_{\mathrm{C},s} - 0.75\, \dot{M}^{\mathrm{ej}}_{\mathrm{O},s}\right)\right]
 ```
 
 放出物と凝縮量は同じ質量単位です。
