@@ -190,3 +190,7 @@ $`n_{\mathrm{SN}}`$ は `DustLibLocalParams.sn_ambient_density_cm3` から読み
 ## 参考文献
 
 ローカルの `reference/` ディレクトリに、実装した処方、ASURA への組み込み、検証に使った文献の索引と PDF があります。このディレクトリは Git の管理対象外です。
+
+## ライセンス
+
+MIT License です。詳しくは [LICENSE](LICENSE) を参照してください。
