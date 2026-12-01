@@ -23,3 +23,15 @@ ASURA連携	Kim_Ostriker_2015	Kim_Ostriker_2015.pdf	https://ui.adsabs.harvard.ed
 拡張	Nanni_2013	Nanni_2013.pdf	https://ui.adsabs.harvard.edu/abs/2013MNRAS.434.2390N/abstract	https://arxiv.org/pdf/1306.6183 https://doi.org/10.1093/mnras/stt1175	保存済み（arXiv版）	TP-AGBの初期質量・金属量によるダスト収量の公開比較。
 拡張	Bianchi_Schneider_2007	Bianchi_Schneider_2007.pdf	https://ui.adsabs.harvard.edu/abs/2007MNRAS.378..973B/abstract	https://arxiv.org/pdf/0704.0586 https://doi.org/10.1111/j.1365-2966.2007.11829.x	保存済み（arXiv版）	SN放出物のダスト凝縮と逆衝撃後の生存量。
 拡張	McKinnon_2017	McKinnon_2017.pdf	https://ui.adsabs.harvard.edu/abs/2017MNRAS.468.1505M/abstract	https://arxiv.org/pdf/1606.02714 https://doi.org/10.1093/mnras/stx467	保存済み（arXiv版）	式(2)–(3)の熱的スパッタリング。旧ASURAの参照元。
+比較	Bekki_2013	Bekki_2013.pdf	https://ui.adsabs.harvard.edu/abs/2013MNRAS.432.2298B/abstract	https://arxiv.org/pdf/1304.1633	保存済み（arXiv版）	N体/SPH銀河で恒星からの供給・降着・破壊と粒表面でのH₂形成を結合。ダストと分子ガスの動径分布を比較。
+比較	Bekki_2015_LiveDust	Bekki_2015_LiveDust.pdf	https://ui.adsabs.harvard.edu/abs/2015MNRAS.449.1625B/abstract	https://arxiv.org/pdf/1501.05459	保存済み（arXiv版）	ガスとダストを別の粒子で追跡する銀河モデル。ガス抵抗・放射圧を含むダスト力学の比較。
+比較	McKinnon_2018	McKinnon_2018.pdf	https://ui.adsabs.harvard.edu/abs/2018MNRAS.478.2851M/abstract	https://arxiv.org/pdf/1805.04521	保存済み（arXiv版）	AREPOの独立ダスト粒子で連続的な粒径分布を追跡。孤立円盤で粒径分布を変える各過程を比較。
+比較	Aoyama_2018	Aoyama_2018.pdf	https://ui.adsabs.harvard.edu/abs/2018MNRAS.478.4905A/abstract	https://arxiv.org/pdf/1802.04027	保存済み（arXiv版）	宇宙論的SPH計算に二粒径モデルを組み込み、ダスト質量関数とダスト対ガス比の赤方偏移進化を比較。
+比較	Hou_2019	Hou_2019.pdf	https://ui.adsabs.harvard.edu/abs/2019MNRAS.485.1727H/abstract	https://arxiv.org/pdf/1901.02886	保存済み（arXiv版）	宇宙論的SPH計算で炭素質・シリケートと二粒径を追跡。ダスト対ガス比と金属量の関係を比較。
+比較	Li_2019	Li_2019.pdf	https://ui.adsabs.harvard.edu/abs/2019MNRAS.490.1425L/abstract	https://arxiv.org/pdf/1906.09277	保存済み（arXiv版）	SIMBAで恒星供給・成長・破壊を計算し、ダスト対ガス比・対金属比の赤方偏移進化を比較。
+比較	Aoyama_2020	Aoyama_2020.pdf	https://ui.adsabs.harvard.edu/abs/2020MNRAS.491.3844A/abstract	https://arxiv.org/pdf/1906.01917	保存済み（arXiv版）	孤立円盤のSPH計算で多粒径ビンを追跡。密なISMと希薄なISMで粒径分布の進化を比較。
+比較	Granato_2021	Granato_2021.pdf	https://ui.adsabs.harvard.edu/abs/2021MNRAS.503..511G/abstract	https://arxiv.org/pdf/2010.05919	保存済み（arXiv版）	宇宙論的ズームイン円盤銀河で二粒径モデルをMUPPIと結合。ダスト冷却と計算のばらつきを比較。
+比較	Romano_2022	Romano_2022.pdf	https://ui.adsabs.harvard.edu/abs/2022MNRAS.514.1441R/abstract	https://arxiv.org/pdf/2202.05243	保存済み（arXiv版）	GADGET-4の孤立天の川型円盤で乱流による金属・ダスト拡散を扱い、粒径分布と動径勾配への影響を検証。
+比較	Parente_2022	Parente_2022.pdf	https://ui.adsabs.harvard.edu/abs/2022MNRAS.515.2053P/abstract	https://arxiv.org/pdf/2204.11884	保存済み（arXiv版）	宇宙論的体積のMUPPI計算でダストの化学組成と二粒径を追跡。恒星凝縮効率と降着時間尺度を観測と比較。
+比較	Choban_2024	Choban_2024.pdf	https://ui.adsabs.harvard.edu/abs/2024MNRAS.529.2356C/abstract	https://arxiv.org/pdf/2401.04766	保存済み（arXiv版）	FIREの宇宙論的ズームインで天の川型から矮小銀河まで追跡。ダスト化学種とダスト対金属比を比較。
+比較	Trayford_2026	Trayford_2026.pdf	https://ui.adsabs.harvard.edu/abs/2026MNRAS.545f2040T/abstract	https://arxiv.org/pdf/2505.13056	保存済み（arXiv版）	COLIBREでダスト三種・二粒径を低温ISMの化学・冷却と結合。化学ネットワークと連携する実装の比較。
