@@ -3,10 +3,8 @@
 #include <float.h>
 #include <math.h>
 
-double DustLibLegacyAccretionTimescale(const DustLibModel *model, const DustLibAccretionInput *input)
+double DustLibComputeAccretionTimescale(const DustLibModel *model, const DustLibAccretionInput *input)
 {
-    if (model->profile == DUSTLIB_ONE_ZONE_LEGACY)
-        return 2.0e7 / input->metallicity_over_solar;
     if (DustLibUsesColdFraction(model)) {
         if (!model->local.metal_dependent_accretion)
             return model->local.accretion_timescale_yr;
@@ -21,30 +19,23 @@ double DustLibLegacyAccretionTimescale(const DustLibModel *model, const DustLibA
         return DBL_MAX;
     if (!model->local.metal_dependent_accretion)
         return model->local.accretion_timescale_yr;
-    double reference_metallicity = model->solar_metal_mass_fraction;
-    if (model->profile == DUSTLIB_STANDARD) {
-        if (input->metallicity == 0.0)
-            return INFINITY;
-        reference_metallicity = model->local.accretion_reference_metal_mass_fraction;
-    }
+    if (input->metallicity == 0.0)
+        return INFINITY;
+    const double reference_metallicity = model->local.accretion_reference_metal_mass_fraction;
     return model->local.accretion_timescale_yr * (0.1 / 0.1) *
         (reference_metallicity / input->metallicity) *
         (100.0 / input->density_cm3) * sqrt(50.0 / input->temperature_K);
 }
 
-double DustLibLegacyGrowthRate(const DustLibModel *model, const DustLibAccretionInput *input,
+double DustLibComputeGrowthRate(const DustLibModel *model, const DustLibAccretionInput *input,
     double total, double solid)
 {
     if (total == 0.0)
         return 0.0;
-    if (model->profile == DUSTLIB_ONE_ZONE_LEGACY) {
-        const double time = 2.0e7 / input->metallicity_over_solar;
-        return 0.1 * (1.0 - solid / total) * solid / time;
-    }
     const bool cold_fraction = DustLibUsesColdFraction(model);
     if (!cold_fraction && solid == 0.0)
         return 0.0;
-    const double time = DustLibLegacyAccretionTimescale(model, input);
+    const double time = DustLibComputeAccretionTimescale(model, input);
     const double available = 1.0 - solid / total;
     const double depletion = available > 0.0 ? available : 0.0;
     if (cold_fraction)
@@ -72,9 +63,7 @@ static double LocalSweptMass(const DustLibModel *model, double metallicity)
     if (!model->local.metal_dependent_sn_destruction)
         return FixedSweptMass(model);
     const double metallicity_over_solar = metallicity / model->solar_metal_mass_fraction;
-    if (model->profile == DUSTLIB_STANDARD)
-        return AsanoSweptMass(model->local.sn_ambient_density_cm3, metallicity_over_solar);
-    return 1535.0 * pow(metallicity_over_solar + 0.39, -0.289);
+    return AsanoSweptMass(model->local.sn_ambient_density_cm3, metallicity_over_solar);
 }
 
 static double LocalFraction(const DustLibModel *model, double gas_mass, double swept_mass)
@@ -87,12 +76,12 @@ static double LocalFraction(const DustLibModel *model, double gas_mass, double s
     return efficiency;
 }
 
-double DustLibLegacyDestructionFraction(const DustLibModel *model, double gas_mass, double metallicity)
+double DustLibComputeDestructionFraction(const DustLibModel *model, double gas_mass, double metallicity)
 {
     return LocalFraction(model, gas_mass, LocalSweptMass(model, metallicity));
 }
 
-double DustLibLegacyDestructionDiagnostic(const DustLibModel *model, double gas_mass,
+double DustLibComputeDestructionDiagnostic(const DustLibModel *model, double gas_mass,
     double metallicity, double sn_equivalent)
 {
     const double swept_mass = LocalSweptMass(model, metallicity);
@@ -100,19 +89,13 @@ double DustLibLegacyDestructionDiagnostic(const DustLibModel *model, double gas_
     return gas_mass / (efficiency * swept_mass * sn_equivalent);
 }
 
-double DustLibLegacyDestructionRate(const DustLibModel *model, double solid, double ism,
+double DustLibComputeDestructionRate(const DustLibModel *model, double solid, double ism,
     double sn_rate, double metallicity_over_solar)
 {
-    double swept_mass, efficiency;
-    if (model->profile == DUSTLIB_ONE_ZONE_LEGACY) {
-        swept_mass = AsanoSweptMass(1.0, metallicity_over_solar);
-        efficiency = 0.1;
-    } else {
-        swept_mass = model->local.metal_dependent_sn_destruction
-            ? AsanoSweptMass(model->local.sn_ambient_density_cm3, metallicity_over_solar)
-            : FixedSweptMass(model);
-        efficiency = model->local.sn_destruction_efficiency;
-    }
+    const double swept_mass = model->local.metal_dependent_sn_destruction
+        ? AsanoSweptMass(model->local.sn_ambient_density_cm3, metallicity_over_solar)
+        : FixedSweptMass(model);
+    const double efficiency = model->local.sn_destruction_efficiency;
     const double time = ism / (efficiency * swept_mass * sn_rate);
     return solid / time;
 }
@@ -135,20 +118,19 @@ static double OxygenDust(const DustLibModel *model, DustLibSource source, const 
     return 16.0 * (0.0 + mg + si + sulfur + ca + fe);
 }
 
-double DustLibLegacyCondense(const DustLibModel *model, DustLibSource source,
+double DustLibComputeCondense(const DustLibModel *model, DustLibSource source,
     size_t index, const double *ejecta)
 {
     const size_t carbon = model->index_by_role[DUSTLIB_ROLE_C];
     const size_t oxygen = model->index_by_role[DUSTLIB_ROLE_O];
     const double *efficiency = model->properties[index].condensation_efficiency;
-    const bool one_zone = model->profile == DUSTLIB_ONE_ZONE_LEGACY;
 
     if (source == DUSTLIB_AGB_C_RICH) {
         if (index != carbon)
             return 0.0;
-        const double condensed = efficiency[one_zone ? DUSTLIB_SNII : DUSTLIB_AGB_C_RICH] *
+        const double condensed = efficiency[DUSTLIB_AGB_C_RICH] *
             (ejecta[carbon] - 0.75 * ejecta[oxygen]);
-        if (model->profile == DUSTLIB_STANDARD && isfinite(condensed) && condensed <= 0.0)
+        if (isfinite(condensed) && condensed <= 0.0)
             return 0.0;
         return condensed;
     }
@@ -156,5 +138,5 @@ double DustLibLegacyCondense(const DustLibModel *model, DustLibSource source,
         return 0.0;
     if (index == oxygen)
         return OxygenDust(model, source, ejecta);
-    return efficiency[source == DUSTLIB_AGB_O_RICH && !one_zone ? DUSTLIB_AGB_O_RICH : DUSTLIB_SNII] * ejecta[index];
+    return efficiency[source == DUSTLIB_AGB_O_RICH ? DUSTLIB_AGB_O_RICH : DUSTLIB_SNII] * ejecta[index];
 }

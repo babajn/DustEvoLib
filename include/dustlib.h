@@ -16,9 +16,7 @@ typedef enum {
 } DustLibStatus;
 
 typedef enum {
-    DUSTLIB_ASURA_LEGACY,
-    DUSTLIB_ONE_ZONE_LEGACY,
-    DUSTLIB_STANDARD
+    DUSTLIB_STANDARD = 2 /* Keep the value used by existing callers. */
 } DustLibProfile;
 
 typedef enum {
@@ -68,13 +66,13 @@ typedef struct {
     double accretion_timescale_yr;
     double sn_destruction_efficiency;
     double sn_reference_energy_erg;
-    /* Ambient number density for standard metal-dependent SN destruction. */
+    /* Ambient number density for metal-dependent SN destruction. */
     double sn_ambient_density_cm3;
-    /* Standard profile only. Cold-fraction growth uses n=100 cm^-3 and T=50 K. */
+    /* Cold-fraction growth uses n=100 cm^-3 and T=50 K. */
     DustLibGrowthMode growth_mode;
     double cold_gas_fraction;
     double carbon_max_fraction;
-    /* Reference mass fraction for standard metal-dependent accretion. */
+    /* Reference mass fraction for metal-dependent accretion. */
     double accretion_reference_metal_mass_fraction;
 } DustLibLocalParams;
 
@@ -97,14 +95,14 @@ typedef struct {
 typedef struct DustLibModel DustLibModel;
 
 typedef struct {
-    /* Hydrogen nuclei per cm^3 for standard growth with local thresholds. */
+    /* Hydrogen nuclei per cm^3 for growth with local thresholds. */
     double density_cm3;
     double temperature_K;
     double metallicity;
     double metallicity_over_solar;
 } DustLibAccretionInput;
 
-/* Start with zeroed parameters and select the profile before applying overrides. */
+/* Set Standard defaults on zeroed parameters before applying overrides. */
 DustLibStatus DustLibSetRunParamProfile(DustLibRunParams *params, DustLibProfile profile);
 DustLibStatus DustLibSetRunParamEnabled(DustLibRunParams *params, bool enabled);
 DustLibStatus DustLibSetRunParamElements(DustLibRunParams *params, const DustLibElementLayout *elements);
@@ -121,20 +119,20 @@ DustLibStatus DustLibTryAccretionTimescale(const DustLibModel *model,
 /* Both element quantities must use the same mass or surface density unit. Rates are per year. */
 DustLibStatus DustLibTryAccretionGrowthRate(const DustLibModel *model,
     const DustLibAccretionInput *input, double total_element, double solid_element, double *rate);
-/* Standard profile only. All arrays use the configured element layout and a
- * common mass unit. The nonnegative increments are for a step in years.
+/* All arrays use the configured element layout and a common mass unit.
+ * The nonnegative increments are for a step in years.
  * Subnormal refractory products of the common oxygen scale round toward zero.
  * Diagnostics may be NULL. Overtotal inputs receive zero growth and are
  * counted even at zero dt. Outputs are untouched on error. */
 DustLibStatus DustLibTryAccretionIncrements(const DustLibModel *model,
     const DustLibAccretionInput *input, double dt_years, const double *total,
     const double *solid, double *increment, DustLibAccretionDiagnostics *diagnostics);
-/* Local SN destruction uses an event coefficient and a separate legacy diagnostic. */
+/* Local SN destruction provides a per-event fraction and a diagnostic timescale. */
 DustLibStatus DustLibTryDestructionFractionPerEvent(const DustLibModel *model,
     double gas_mass_msun, double metallicity, double *fraction);
 DustLibStatus DustLibTryDestructionTimescaleDiagnostic(const DustLibModel *model,
     double gas_mass_msun, double metallicity, double sn_equivalent, double *time);
-/* Continuous destruction is supported by the standard and one-zone legacy profiles. */
+/* The continuous SN destruction rate uses surface densities. */
 DustLibStatus DustLibTryDestructionRate(const DustLibModel *model,
     double solid_msun_pc2, double ism_msun_pc2, double sn_pc2_yr,
     double metallicity_over_solar, double *rate);

@@ -1,17 +1,18 @@
-#include "legacy_oracle.h"
+#include "reference.h"
 
 #include <float.h>
 #include <math.h>
 
-/* Reference expressions from ASURA 8afe694 and dust_one_zone c5955e5. */
-
-double OracleLocalAccretion(double density, double temperature, double metallicity, double sun, bool dependent)
+double OracleLocalAccretion(double density, double temperature, double metallicity,
+    double reference_metallicity, bool dependent)
 {
     if (density < 10.0 || temperature > 1000.0)
         return DBL_MAX;
     if (!dependent)
         return 5.0e7;
-    return 2.0e7 * (sun / metallicity) * (100.0 / density) * sqrt(50.0 / temperature);
+    if (metallicity == 0.0)
+        return INFINITY;
+    return 2.0e7 * (reference_metallicity / metallicity) * (100.0 / density) * sqrt(50.0 / temperature);
 }
 
 static double FixedSweptMass(void)
@@ -21,10 +22,14 @@ static double FixedSweptMass(void)
     return 6800.0 * energy / ((1.0e-2 * speed) * (1.0e-2 * speed));
 }
 
+static double AsanoSweptMassAtUnitDensity(double z_rel)
+{
+    return 1535.0 * pow(z_rel + 0.039, -0.289);
+}
+
 double OracleLocalFraction(double gas_mass, double metallicity, double sun, bool dependent)
 {
-    const double fit = pow(metallicity / sun + 0.39, -0.289);
-    const double swept_mass = dependent ? 1535.0 * fit : FixedSweptMass();
+    const double swept_mass = dependent ? AsanoSweptMassAtUnitDensity(metallicity / sun) : FixedSweptMass();
     if (gas_mass <= swept_mass)
         return 0.1;
     return 0.1 * (swept_mass / gas_mass);
@@ -35,22 +40,13 @@ double OracleLocalDiagnostic(double gas_mass, double metallicity, double sun, do
     if (sn == 0.0)
         return DBL_MAX;
     const double fraction = OracleLocalFraction(gas_mass, metallicity, sun, dependent);
-    const double swept_mass = dependent ? 1535.0 * pow(metallicity / sun + 0.39, -0.289) : FixedSweptMass();
+    const double swept_mass = dependent ? AsanoSweptMassAtUnitDensity(metallicity / sun) : FixedSweptMass();
     return gas_mass / (fraction * swept_mass * sn);
 }
 
-double OracleOneZoneGrowth(double total, double solid, double z_rel)
+double OracleContinuousDestruction(double solid, double ism, double sn_rate, double z_rel)
 {
-    if (total == 0.0)
-        return 0.0;
-    return 0.1 * (1.0 - solid / total) * solid / (2.0e7 / z_rel);
-}
-
-double OracleOneZoneDestruction(double solid, double ism, double sn_rate, double z_rel)
-{
-    double fit = pow(z_rel + 0.039, -0.289);
-    double swept = 1535.0 * pow(1.0, -0.202) * fit;
-    return solid / (ism / (0.1 * swept * sn_rate));
+    return solid / (ism / (0.1 * AsanoSweptMassAtUnitDensity(z_rel) * sn_rate));
 }
 
 double OracleOxygen(const double atoms[5], const double weight[5])

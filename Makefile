@@ -32,23 +32,25 @@ $(CONFIGURATION): FORCE | $(BUILD_DIR)
 $(BUILD_DIR)/dustlib.o: src/dustlib.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/legacy.o: src/legacy.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
+$(BUILD_DIR)/physics.o: src/physics.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
 $(BUILD_DIR)/accretion.o: src/accretion.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/libdustlib.a: $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/legacy.o $(BUILD_DIR)/accretion.o
-	$(AR) rcs $@ $^
+$(BUILD_DIR)/libdustlib.a: $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/physics.o $(BUILD_DIR)/accretion.o
+	rm -f $@.tmp
+	$(AR) rcs $@.tmp $^
+	mv -f $@.tmp $@
 
-$(BUILD_DIR)/legacy_oracle.o: tests/legacy_oracle.c tests/legacy_oracle.h Makefile $(CONFIGURATION)
+$(BUILD_DIR)/reference.o: tests/reference.c tests/reference.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/test_dustlib: tests/test_dustlib.c tests/legacy_oracle.h include/dustlib.h $(BUILD_DIR)/legacy_oracle.o $(BUILD_DIR)/libdustlib.a
-	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(patsubst -Ofast,-O3,$(LDFLAGS)) $(DUSTLIB_FP_FLAGS) $< $(BUILD_DIR)/legacy_oracle.o $(BUILD_DIR)/libdustlib.a -lm $(LDLIBS) -o $@
+$(BUILD_DIR)/test_dustlib: tests/test_dustlib.c tests/reference.h include/dustlib.h $(BUILD_DIR)/reference.o $(BUILD_DIR)/libdustlib.a
+	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(patsubst -Ofast,-O3,$(LDFLAGS)) $(DUSTLIB_FP_FLAGS) $< $(BUILD_DIR)/reference.o $(BUILD_DIR)/libdustlib.a -lm $(LDLIBS) -o $@
 
 check: $(BUILD_DIR)/test_dustlib
 	$(BUILD_DIR)/test_dustlib
 
 clean:
-	rm -f $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/legacy.o $(BUILD_DIR)/accretion.o $(BUILD_DIR)/legacy_oracle.o $(BUILD_DIR)/libdustlib.a $(BUILD_DIR)/test_dustlib $(CONFIGURATION)
+	rm -f $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/physics.o $(BUILD_DIR)/accretion.o $(BUILD_DIR)/reference.o $(BUILD_DIR)/libdustlib.a $(BUILD_DIR)/libdustlib.a.tmp $(BUILD_DIR)/test_dustlib $(CONFIGURATION)
