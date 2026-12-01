@@ -1,17 +1,26 @@
 # DustEvoLib
 
-DustEvoLib is a standalone C99 library for interstellar dust accretion, supernova destruction, thermal sputtering, and condensation in stellar ejecta. It implements the legacy models of ASURA `8afe6947db51c49fcabd562813521967f19c2a10` and `dust_one_zone` `c5955e5de2b2ab92e8c9d1918a217bc1790b309f`.
+DustEvoLib は、星間ダストの進化を計算する C99 のスタンドアロンライブラリです。次の 4 つの過程を扱います。ASURA `8afe6947db51c49fcabd562813521967f19c2a10` と `dust_one_zone` `c5955e5de2b2ab92e8c9d1918a217bc1790b309f` のレガシーモデルも再現します。
 
-## Build and check
+| 過程 | 主なエントリポイント | 節 |
+| --- | --- | --- |
+| 星間空間での降着成長 | `DustLibTryAccretionTimescale`, `DustLibTryAccretionGrowthRate`, `DustLibTryAccretionIncrements` | [降着成長](#降着成長) |
+| 超新星衝撃波による破壊 | `DustLibTryDestructionFractionPerEvent`, `DustLibTryDestructionRate`, `DustLibTryDestructionTimescaleDiagnostic` | [超新星衝撃波による破壊](#超新星衝撃波による破壊) |
+| 熱スパッタリング | `DustLibTryThermalSputteringFraction` | [熱スパッタリング](#熱スパッタリング) |
+| 恒星放出物中での凝縮 | `DustLibTryCondense`, `DustLibTryClassifyAGBEjecta` | [恒星放出物中での凝縮](#恒星放出物中での凝縮) |
+
+## ビルドとテスト
 
 ```sh
 make
 make check
 ```
 
-Include `include/dustlib.h`, then link `build/libdustlib.a` and `-lm`. The library uses the C standard library and libm. The Makefile accepts `CC`, `AR`, `CPPFLAGS`, `CFLAGS`, and `BUILD_DIR`. One build invocation at a time may use a given `BUILD_DIR`. Changing the compiler command or flags rebuilds the archive.
+`include/dustlib.h` をインクルードし、`build/libdustlib.a` と `-lm` をリンクします。依存するのは C 標準ライブラリと libm だけです。Makefile では `CC`、`AR`、`CPPFLAGS`、`CFLAGS`、`BUILD_DIR` を指定できます。同じ `BUILD_DIR` を使うビルドは一度に 1 つだけにしてください。コンパイラのコマンドやフラグを変えるとアーカイブを再ビルドします。
 
-The library evaluates the source expressions without floating-point reassociation or contraction. Its compile and test commands append `-fno-fast-math -ffp-contract=off` with GCC or `-fp-model=strict` with Intel oneAPI. Library objects are built without LTO. The library runs in the caller's floating-point environment.
+ライブラリは浮動小数点演算の結合順の変更や縮約（FMA 化）を行わずに、ソースの式どおりに評価します。コンパイルとテストのコマンドには、GCC では `-fno-fast-math -ffp-contract=off`、Intel oneAPI では `-fp-model=strict` を付加します。ライブラリのオブジェクトは LTO なしでビルドします。浮動小数点環境は呼び出し側のものをそのまま使います。
+
+コンパイラ間で結果がビット単位で一致することは、次のように確認できます。
 
 ```sh
 make check BUILD_DIR=build/gcc CC=gcc
@@ -21,39 +30,91 @@ build/icx/test_dustlib --trace >build/icx/results.tsv
 cmp build/gcc/results.tsv build/icx/results.tsv
 ```
 
-## Model setup
+## 使い方
 
-Zero-initialize `DustLibRunParams`, select a profile, and give it the host's element count, role-to-index mapping, atomic weights, and solar metallicity. Optionally override the local model parameters or disable dust. `DustLibInitialize` copies the needed inputs. The resulting model and its element-property table are read-only. Call `DustLibFree` when finished.
+### 初期化
 
-Each calculation returns a status and writes its output only on success. Timescales can return `DBL_MAX` for an inactive process or positive infinity from a vanishing rate. Finite signed ejecta, solid masses, and metallicities are accepted where the legacy expression handles them. The local profiles take the raw metallicity and report a fraction per equivalent SN. The one-zone calls take metallicity relative to solar and report continuous growth and destruction rates. Weighting of ejecta, SN event statistics, and time integration belong to the caller.
+`DustLibRunParams` をゼロ初期化し、プロファイルを選びます。続いて、ホストの元素数、元素ロールからインデックスへの対応、原子量、太陽金属量を与えます。必要に応じて局所モデルのパラメータ（`DustLibLocalParams`）を上書きしたり、ダストを無効にしたりできます。`DustLibInitialize` は必要な入力をコピーします。生成されたモデルとその元素特性テーブルは読み取り専用です。使い終わったら `DustLibFree` を呼びます。
 
-`DUSTLIB_STANDARD` defaults to the local growth calculation with density and temperature thresholds. Supply the number density of hydrogen nuclei in `DustLibAccretionInput.density_cm3`. In cgs units this is `n_H = ρ X_H / m_H`, where `ρ` is the total gas mass density, `X_H` the hydrogen mass fraction, and `m_H` the hydrogen atom mass. The metallicity-dependent timescale is `τ₀ × (Z_ref / Z) × (100 cm⁻³ / n_H) × sqrt(50 K / T)`, with `τ₀ = accretion_timescale_yr` and `Z` the absolute metal mass fraction. The hydrogen density and default reference metal mass fraction `Z_ref = 0.02` follow Asano et al. (2013). [Asano et al. (2013), §2.3 and Eq. (20)](https://arxiv.org/pdf/1206.0817#page=4)
+プロファイルは 3 種類です。
 
-To use a cold-gas fraction, select `DUSTLIB_GROWTH_COLD_FRACTION` in `DustLibLocalParams.growth_mode`. The fraction defaults to 0.1 and accepts values in [0, 1]. This mode evaluates the timescale at `n_H = 100 cm⁻³` and `T = 50 K`. It multiplies `DustLibAccretionInput.metallicity_over_solar` by the element layout's solar metal mass fraction to obtain the absolute `Z` in `τ₀ × (Z_ref / Z)`. The two standard modes limit `1 - solid / total` to nonnegative values.
+- `DUSTLIB_STANDARD`: 標準モデル。以下の各節は主にこのプロファイルについて説明します。
+- `DUSTLIB_ASURA_LEGACY`: ASURA のレガシーモデル。
+- `DUSTLIB_ONE_ZONE_LEGACY`: `dust_one_zone` のレガシーモデル。
 
-Set `DustLibLocalParams.accretion_reference_metal_mass_fraction` to override `Z_ref` for either standard metallicity-dependent mode. The reference must be finite and in (0, 1]. At zero gas metallicity an otherwise eligible calculation returns an infinite accretion timescale and zero growth. Negative and nonfinite metallicity inputs are invalid in these modes. The metallicity-independent model uses the configured fixed timescale after the applicable thresholds. The ASURA legacy profile uses the configured solar mass fraction in its local timescale, and the one-zone legacy profile retains `2.0e7 yr / (Z / Z_sun)`.
+### 呼び出しの約束事
 
-`DustLibTryAccretionIncrements` returns the standard profile's coupled growth over a finite step in years. Total masses, solid masses, and increments follow the configured element layout and share a mass unit. The refractory Euler increments for Mg, Si, S, Ca, and Fe are each limited by the corresponding gas inventory. Oxygen demand is `16 × sum(Δ_j / A_j)` in that element order, where `A_j` is the configured atomic weight. When oxygen is scarce, all contributing refractory increments receive the same scale. Oxygen can join the solids with zero initial solid oxygen. The growth entry point uses explicit Euler increments with caps on the increments, so the calling models can keep their existing time integrators and evaluate gains and losses from the same state.
+- 各計算はステータスを返し、成功したときだけ出力を書き込みます。
+- 時間尺度は、過程が働かない場合に `DBL_MAX`、率がゼロになる場合に正の無限大を返すことがあります。
+- 有限の値であれば、符号付きの放出物質量、固相質量、金属量も、レガシーの式が扱える範囲で受け付けます。
+- 局所プロファイルは生の金属量を受け取り、SN 1 回相当あたりの割合を返します。one-zone 用の呼び出しは太陽比の金属量を受け取り、連続的な成長率と破壊率を返します。
+- 放出物の重み付け、SN イベントの統計、時間積分は呼び出し側の責任です。
 
-Carbon grows independently using depletion `max(0, 1 - solid_C / (carbon_max_fraction × total_C))` and the same growth timescale. Jenkins (2009), Table 4 gives `δ_C(F*=1) = -0.213` dex. The corresponding gas fraction is `10^δ_C`, so the default maximum solid fraction is `1 - 10^(-0.213) = 0.38764960827522654`. [Jenkins (2009), Table 4](https://arxiv.org/pdf/0905.3173#page=43) Use `DustLibLocalParams.carbon_max_fraction` to set it between zero and one. A carbon inventory already above its own ceiling receives zero growth. For each physically valid starting inventory, the finite increment respects its bound when added to the solid mass in binary64. Optional diagnostics report individual caps and oxygen scaling by element role. They count overtotal inventories even at zero time step. Legacy profiles and existing scalar growth calculations use their original scalar entry points.
+## 物理過程
 
-For metal-dependent supernova destruction, `DUSTLIB_STANDARD` uses the Asano et al. (2013) swept mass for both the local event and the continuous rate. The swept mass in solar masses is `1535 * n_SN^(-0.202) * (Z/Z_sun + 0.039)^(-0.289)`. The standard profile reads `n_SN` from `DustLibLocalParams.sn_ambient_density_cm3`, which defaults to `1.0` and must be positive and finite when used. The one-zone legacy model uses the same expression at its existing fixed density of `1.0`. The ASURA legacy model retains its `+0.39` expression.
+### 降着成長
 
-The host calls `DustLibTryClassifyAGBEjecta` with the unweighted AGB ejecta in its mass unit. DustEvoLib converts the C and O masses using the configured atomic weights and applies the ASURA number-count floor of `1e-20`. A C/O ratio greater than one is carbon-rich. Other ratios, including NaN, are oxygen-rich.
+#### 時間尺度
 
-For carbon-rich AGB ejecta, `DUSTLIB_STANDARD` applies the carbon condensation efficiency to the excess carbon mass `ejecta[C] - 0.75 * ejecta[O]` and floors the resulting finite mass at zero. Ejecta and condensation use the same mass unit.
+`DUSTLIB_STANDARD` の既定は、密度と温度のしきい値つきの局所成長計算（`DUSTLIB_GROWTH_LOCAL_THRESHOLDS`）です。`DustLibAccretionInput.density_cm3` には水素原子核の数密度を与えます。cgs 単位では `n_H = ρ X_H / m_H` です。ここで `ρ` はガスの全質量密度、`X_H` は水素の質量分率、`m_H` は水素原子の質量です。時間尺度は
 
-## Thermal sputtering
+```
+τ = τ₀ × (Z_ref / Z) × (100 cm⁻³ / n_H) × sqrt(50 K / T)
+```
 
-`DustLibTryThermalSputteringFraction` takes gas mass density in g cm⁻³, gas temperature in K, representative grain radius in µm, and the step duration in years. It returns the fraction of solid mass lost. For gas density `ρ`, temperature `T`, and radius `a`, the radius timescale is `τₐ = 1.7e8 yr × (a / 0.1 µm) × (1e-27 g cm⁻³ / ρ) × [1 + (2e6 K / T)^2.5]`. The corresponding mass timescale is `τₐ / 3`. For fixed conditions and representative radius, the fraction lost in a duration `Δt` is `-expm1(-3 Δt / τₐ)`. [McKinnon et al. (2017), Eqs. (2)–(3)](https://arxiv.org/abs/1606.02714)
+です。`τ₀ = accretion_timescale_yr`、`Z` は金属の質量分率（絶対値）です。水素密度の扱いと既定の参照金属量 `Z_ref = 0.02` は Asano et al. (2013) に従います。[Asano et al. (2013), §2.3 and Eq. (20)](https://arxiv.org/pdf/1206.0817#page=4)
 
-The function takes only these inputs and the output pointer. A zero density, temperature, or duration gives zero loss with a positive radius. Negative or nonfinite inputs and a zero radius return `DUSTLIB_INVALID_INPUT`. The caller sets which gas conditions and duration to use, and applies the returned fraction to its solid inventories.
+`DustLibLocalParams.growth_mode` に `DUSTLIB_GROWTH_COLD_FRACTION` を指定すると、冷たいガスの割合を使うモードになります。割合の既定値は 0.1 で、[0, 1] の値を受け付けます。このモードでは `n_H = 100 cm⁻³`、`T = 50 K` で時間尺度を評価します。`DustLibAccretionInput.metallicity_over_solar` に元素レイアウトの太陽金属質量分率を掛けて絶対値の `Z` を求め、`τ₀ × (Z_ref / Z)` に用います。
 
-## Open questions about the growth model
+どちらの標準モードでも、`Z_ref` は `DustLibLocalParams.accretion_reference_metal_mass_fraction` で上書きできます。値は有限で (0, 1] の範囲でなければなりません。ガス金属量がゼロの場合、他の条件を満たす計算は無限大の時間尺度とゼロの成長を返します。これらのモードでは、負または非有限の金属量は不正な入力です。`1 - solid / total` は非負に制限します。
 
-- Sulfur currently contributes to the oxygen demand. Observed sulfur depletion varies across sight lines, and growth in oxygen-free grains would change its contribution to the oxygen budget. [Jenkins (2009), §9](https://arxiv.org/pdf/0905.3173)
-- Iron remains less depleted in the Baba2023 calculation than in the Jenkins comparison. The use of a common accretion timescale for all elements is one possible contributor. The effects of stellar iron injection and supernova destruction need to be distinguished from the effects of the accretion timescale.
+金属量に依存しないモデルでは、しきい値を適用したあと、設定した固定の時間尺度を使います。ASURA レガシープロファイルは局所時間尺度に設定された太陽質量分率を使い、one-zone レガシープロファイルは `2.0e7 yr / (Z / Z_sun)` のままです。
 
-## References
+#### 有限ステップの成長量
 
-The local `reference/` directory contains the literature index and PDFs for the implemented prescriptions, ASURA integration, and validation. Git ignores this directory.
+`DustLibTryAccretionIncrements` は、標準プロファイルで年単位の有限ステップにおける結合した成長量を返します。全質量、固相質量、増分は設定した元素レイアウトに従い、同じ質量単位を使います。
+
+- **難揮発性元素**: Mg、Si、S、Ca、Fe の陽的 Euler 増分は、それぞれ対応する気相の量で上限を設けます。
+- **酸素**: 酸素の要求量は、この元素順で `16 × sum(Δ_j / A_j)` です（`A_j` は設定した原子量）。酸素が足りない場合は、寄与するすべての難揮発性元素の増分に同じ縮小率を掛けます。初期の固相酸素がゼロでも酸素は固相に入れます。
+- **炭素**: 炭素は他と独立に、枯渇因子 `max(0, 1 - solid_C / (carbon_max_fraction × total_C))` と同じ成長時間尺度で成長します。Jenkins (2009) の Table 4 は `δ_C(F*=1) = -0.213` dex を与えます。対応する気相の割合は `10^δ_C` なので、既定の最大固相割合は `1 - 10^(-0.213) = 0.38764960827522654` です。[Jenkins (2009), Table 4](https://arxiv.org/pdf/0905.3173#page=43) `DustLibLocalParams.carbon_max_fraction` で 0 から 1 の間に設定できます。炭素量がすでにその上限を超えている場合、成長はゼロです。
+
+物理的に妥当な初期量であれば、有限の増分を固相質量に binary64 で加えても上限を超えません。オプションの診断出力は、元素ロールごとの上限の適用と酸素による縮小を報告します。全質量を超えた量は、時間ステップがゼロでも数えます。
+
+この関数は上限つきの陽的 Euler 増分を返すので、呼び出し側のモデルは既存の時間積分をそのまま使え、同じ状態から増加と減少を評価できます。レガシープロファイルと従来のスカラーの成長計算は、元のスカラー用エントリポイントを使います。
+
+### 超新星衝撃波による破壊
+
+金属量に依存する超新星破壊では、`DUSTLIB_STANDARD` は局所イベントと連続的な率の両方に Asano et al. (2013) の掃引質量を使います。太陽質量単位の掃引質量は
+
+```
+1535 × n_SN^(-0.202) × (Z/Z_sun + 0.039)^(-0.289)
+```
+
+です。標準プロファイルは `n_SN` を `DustLibLocalParams.sn_ambient_density_cm3` から読みます。既定値は `1.0` で、使用時には正の有限値でなければなりません。one-zone レガシーモデルは同じ式を既存の固定密度 `1.0` で使います。ASURA レガシーモデルは `+0.39` の式のままです。
+
+### 熱スパッタリング
+
+`DustLibTryThermalSputteringFraction` は、ガスの質量密度 [g cm⁻³]、ガス温度 [K]、代表的なグレイン半径 [µm]、ステップの長さ [yr] を受け取り、失われる固相質量の割合を返します。モデルは引数に取りません。ガス密度 `ρ`、温度 `T`、半径 `a` に対して、半径の時間尺度は
+
+```
+τₐ = 1.7e8 yr × (a / 0.1 µm) × (1e-27 g cm⁻³ / ρ) × [1 + (2e6 K / T)^2.5]
+```
+
+で、対応する質量の時間尺度は `τₐ / 3` です。条件と代表半径を固定したとき、時間 `Δt` の間に失われる割合は `-expm1(-3 Δt / τₐ)` です。[McKinnon et al. (2017), Eqs. (2)–(3)](https://arxiv.org/abs/1606.02714)
+
+半径が正であれば、密度、温度、時間のいずれかがゼロのとき損失はゼロです。負または非有限の入力と半径ゼロは `DUSTLIB_INVALID_INPUT` を返します。どのガス条件と時間を使うかは呼び出し側が決め、返された割合を各元素の固相量に適用します。
+
+### 恒星放出物中での凝縮
+
+ホストは、重み付け前の AGB 放出物をホストの質量単位で `DustLibTryClassifyAGBEjecta` に渡します。DustEvoLib は設定した原子量で C と O の質量を個数に換算し、ASURA と同じ個数の下限 `1e-20` を適用します。C/O 比が 1 より大きければ炭素過剰、それ以外（NaN を含む）は酸素過剰とします。
+
+炭素過剰の AGB 放出物では、`DUSTLIB_STANDARD` は過剰炭素の質量 `ejecta[C] - 0.75 * ejecta[O]` に炭素の凝縮効率を掛け、得られた有限の質量を下限ゼロで切ります。放出物と凝縮量は同じ質量単位です。
+
+## 成長モデルの未解決点
+
+- 硫黄は現在、酸素の要求量に寄与しています。観測される硫黄の枯渇は視線ごとに異なり、酸素を含まないグレインで成長するなら酸素収支への寄与は変わります。[Jenkins (2009), §9](https://arxiv.org/pdf/0905.3173)
+- Baba2023 の計算では、鉄の枯渇が Jenkins の比較より弱いままです。全元素で共通の降着時間尺度を使っていることが一因の可能性があります。降着時間尺度の影響と、恒星からの鉄の注入や超新星破壊の影響を切り分ける必要があります。
+
+## 参考文献
+
+ローカルの `reference/` ディレクトリに、実装した処方、ASURA への組み込み、検証に使った文献の索引と PDF があります。このディレクトリは Git の管理対象外です。
