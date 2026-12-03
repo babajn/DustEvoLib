@@ -16,6 +16,8 @@ endif
 override DUSTLIB_CFLAGS := $(patsubst -Ofast,-O3,$(CFLAGS))
 
 CONFIGURATION := $(BUILD_DIR)/.configuration
+DUSTLIB_OBJECTS := $(addprefix $(BUILD_DIR)/,dustlib.o elemental_physics.o elemental_accretion.o \
+	species_zhukovska.o species_zhukovska_agb.o)
 
 .DEFAULT_GOAL := all
 .PHONY: all check clean FORCE
@@ -32,20 +34,19 @@ $(CONFIGURATION): FORCE | $(BUILD_DIR)
 $(BUILD_DIR)/dustlib.o: src/dustlib.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/physics.o: src/physics.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
+$(BUILD_DIR)/elemental_physics.o: src/elemental_physics.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/accretion.o: src/accretion.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
+$(BUILD_DIR)/elemental_accretion.o: src/elemental_accretion.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/zhukovska2008.o: src/zhukovska2008.c src/dustlib_internal.h include/dustlib_zhukovska2008.h include/dustlib.h Makefile $(CONFIGURATION)
+$(BUILD_DIR)/species_zhukovska.o: src/species_zhukovska.c src/dustlib_internal.h include/dustlib_zhukovska2008.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/zhukovska2008_agb.o: src/zhukovska2008_agb.c src/dustlib_internal.h include/dustlib_zhukovska2008.h include/dustlib.h Makefile $(CONFIGURATION)
+$(BUILD_DIR)/species_zhukovska_agb.o: src/species_zhukovska_agb.c src/dustlib_internal.h include/dustlib_zhukovska2008.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/libdustlib.a: $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/physics.o $(BUILD_DIR)/accretion.o \
-	$(BUILD_DIR)/zhukovska2008.o $(BUILD_DIR)/zhukovska2008_agb.o
+$(BUILD_DIR)/libdustlib.a: $(DUSTLIB_OBJECTS)
 	rm -f $@.tmp
 	$(AR) rcs $@.tmp $^
 	mv -f $@.tmp $@
@@ -64,6 +65,7 @@ check: $(BUILD_DIR)/test_dustlib $(BUILD_DIR)/test_zhukovska2008
 	$(BUILD_DIR)/test_zhukovska2008
 
 clean:
-	rm -f $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/physics.o $(BUILD_DIR)/accretion.o $(BUILD_DIR)/reference.o \
-		$(BUILD_DIR)/zhukovska2008.o $(BUILD_DIR)/zhukovska2008_agb.o $(BUILD_DIR)/libdustlib.a \
+	rm -f $(DUSTLIB_OBJECTS) $(BUILD_DIR)/reference.o $(BUILD_DIR)/libdustlib.a \
 		$(BUILD_DIR)/libdustlib.a.tmp $(BUILD_DIR)/test_dustlib $(BUILD_DIR)/test_zhukovska2008 $(CONFIGURATION)
+	# Also remove objects left by builds before the source rename.
+	rm -f $(addprefix $(BUILD_DIR)/,physics.o accretion.o zhukovska2008.o zhukovska2008_agb.o)
