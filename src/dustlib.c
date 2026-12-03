@@ -69,15 +69,20 @@ static bool ValidLocal(const DustLibLocalParams *local)
         (!local->metal_dependent_sn_destruction || FinitePositive(local->sn_ambient_density_cm3));
 }
 
-DustLibStatus DustLibSetRunParamProfile(DustLibRunParams *params, DustLibProfile profile)
+DustLibStatus DustLibSetRunParamMode(DustLibRunParams *params, DustLibMode mode)
 {
-    if (!params || profile != DUSTLIB_STANDARD)
+    if (!params || (mode != DUSTLIB_ELEMENTAL && mode != DUSTLIB_SPECIES))
         return DUSTLIB_INVALID_INPUT;
 
-    params->profile = profile;
+    params->profile = mode;
     params->enabled = true;
-    params->local = default_local;
+    params->local = mode == DUSTLIB_ELEMENTAL ? default_local : (DustLibLocalParams){0};
     return DUSTLIB_OK;
+}
+
+DustLibStatus DustLibSetRunParamProfile(DustLibRunParams *params, DustLibProfile profile)
+{
+    return DustLibSetRunParamMode(params, profile);
 }
 
 DustLibStatus DustLibSetRunParamEnabled(DustLibRunParams *params, bool enabled)
@@ -90,7 +95,7 @@ DustLibStatus DustLibSetRunParamEnabled(DustLibRunParams *params, bool enabled)
 
 DustLibStatus DustLibSetRunParamElements(DustLibRunParams *params, const DustLibElementLayout *elements)
 {
-    if (!params || !ValidLayout(elements))
+    if (!params || params->profile == DUSTLIB_SPECIES || !ValidLayout(elements))
         return DUSTLIB_INVALID_INPUT;
     params->elements = *elements;
     return DUSTLIB_OK;
@@ -98,7 +103,7 @@ DustLibStatus DustLibSetRunParamElements(DustLibRunParams *params, const DustLib
 
 DustLibStatus DustLibSetRunParamLocal(DustLibRunParams *params, const DustLibLocalParams *local)
 {
-    if (!params || params->profile != DUSTLIB_STANDARD || !ValidLocal(local))
+    if (!params || params->profile != DUSTLIB_ELEMENTAL || !ValidLocal(local))
         return DUSTLIB_INVALID_INPUT;
     params->local = *local;
     return DUSTLIB_OK;
@@ -126,22 +131,29 @@ DustLibStatus DustLibInitialize(const DustLibRunParams *params, DustLibModel **m
 {
     if (!params || !model)
         return DUSTLIB_INVALID_INPUT;
-    if (params->profile != DUSTLIB_STANDARD || !ValidLayout(&params->elements) || !ValidLocal(&params->local))
+    const DustLibMode mode = params->profile;
+    if (mode != DUSTLIB_ELEMENTAL && mode != DUSTLIB_SPECIES)
+        return DUSTLIB_INVALID_INPUT;
+    if (mode == DUSTLIB_ELEMENTAL && (!ValidLayout(&params->elements) || !ValidLocal(&params->local)))
         return DUSTLIB_INVALID_INPUT;
 
-    DustLibModel *result = calloc(1, sizeof(*result) + params->elements.element_count * sizeof(*result->properties));
+    const size_t element_count = mode == DUSTLIB_ELEMENTAL ? params->elements.element_count : 0;
+    DustLibModel *result = calloc(1, sizeof(*result) + element_count * sizeof(*result->properties));
     if (!result)
         return DUSTLIB_INITIALIZATION_FAILED;
 
+    result->mode = mode;
     result->enabled = params->enabled;
-    result->local = params->local;
-    result->element_count = params->elements.element_count;
-    result->solar_metal_mass_fraction = params->elements.solar_metal_mass_fraction;
-    memcpy(result->index_by_role, params->elements.index_by_role, sizeof(result->index_by_role));
-    for (size_t role = 0; role < DUSTLIB_ROLE_COUNT; ++role)
-        result->weight_by_role[role] = params->elements.atomic_weights[result->index_by_role[role]];
-    if (result->enabled)
-        InitializeProperties(result);
+    if (mode == DUSTLIB_ELEMENTAL) {
+        result->local = params->local;
+        result->element_count = element_count;
+        result->solar_metal_mass_fraction = params->elements.solar_metal_mass_fraction;
+        memcpy(result->index_by_role, params->elements.index_by_role, sizeof(result->index_by_role));
+        for (size_t role = 0; role < DUSTLIB_ROLE_COUNT; ++role)
+            result->weight_by_role[role] = params->elements.atomic_weights[result->index_by_role[role]];
+        if (result->enabled)
+            InitializeProperties(result);
+    }
     *model = result;
     return DUSTLIB_OK;
 }
@@ -151,9 +163,14 @@ void DustLibFree(DustLibModel *model)
     free(model);
 }
 
+DustLibMode DustLibGetMode(const DustLibModel *model)
+{
+    return model ? model->mode : DUSTLIB_MODE_UNSET;
+}
+
 const DustLibElementProperties *DustLibGetDustProperties(const DustLibModel *model)
 {
-    return model ? model->properties : NULL;
+    return DustLibHasMode(model, DUSTLIB_ELEMENTAL) ? model->properties : NULL;
 }
 
 static bool ValidAccretionInput(const DustLibModel *model, const DustLibAccretionInput *input)
@@ -177,7 +194,7 @@ static DustLibStatus StoreResult(double *output, double value, bool allow_positi
 DustLibStatus DustLibTryAccretionTimescale(const DustLibModel *model,
     const DustLibAccretionInput *input, double *years)
 {
-    if (!model || !years || !ValidAccretionInput(model, input))
+    if (!DustLibHasMode(model, DUSTLIB_ELEMENTAL) || !years || !ValidAccretionInput(model, input))
         return DUSTLIB_INVALID_INPUT;
     double value = model->enabled ? DustLibComputeAccretionTimescale(model, input) : DBL_MAX;
     return StoreResult(years, value, true);
@@ -186,7 +203,7 @@ DustLibStatus DustLibTryAccretionTimescale(const DustLibModel *model,
 DustLibStatus DustLibTryAccretionGrowthRate(const DustLibModel *model,
     const DustLibAccretionInput *input, double total_element, double solid_element, double *rate)
 {
-    if (!model || !rate || !ValidAccretionInput(model, input) ||
+    if (!DustLibHasMode(model, DUSTLIB_ELEMENTAL) || !rate || !ValidAccretionInput(model, input) ||
         !isfinite(total_element) || !isfinite(solid_element))
         return DUSTLIB_INVALID_INPUT;
     double value = model->enabled ? DustLibComputeGrowthRate(model, input, total_element, solid_element) : 0.0;
@@ -197,7 +214,7 @@ DustLibStatus DustLibTryAccretionIncrements(const DustLibModel *model,
     const DustLibAccretionInput *input, double dt_years, const double *total,
     const double *solid, double *increment, DustLibAccretionDiagnostics *diagnostics)
 {
-    if (!model || !total || !solid || !increment ||
+    if (!DustLibHasMode(model, DUSTLIB_ELEMENTAL) || !total || !solid || !increment ||
         !FiniteNonnegative(dt_years) || !ValidAccretionInput(model, input))
         return DUSTLIB_INVALID_INPUT;
     const bool cold = DustLibUsesColdFraction(model);
@@ -243,7 +260,7 @@ DustLibStatus DustLibTryAccretionIncrements(const DustLibModel *model,
 
 static bool ValidLocalDestructionInput(const DustLibModel *model, double gas_mass, double metallicity)
 {
-    return model && FiniteNonnegative(gas_mass) &&
+    return DustLibHasMode(model, DUSTLIB_ELEMENTAL) && FiniteNonnegative(gas_mass) &&
         (!model->local.metal_dependent_sn_destruction || isfinite(metallicity));
 }
 
@@ -271,7 +288,7 @@ DustLibStatus DustLibTryDestructionRate(const DustLibModel *model,
     double solid_msun_pc2, double ism_msun_pc2, double sn_pc2_yr,
     double metallicity_over_solar, double *rate)
 {
-    if (!model || !rate || !isfinite(solid_msun_pc2) ||
+    if (!DustLibHasMode(model, DUSTLIB_ELEMENTAL) || !rate || !isfinite(solid_msun_pc2) ||
         !FiniteNonnegative(ism_msun_pc2) || !FiniteNonnegative(sn_pc2_yr) ||
         !isfinite(metallicity_over_solar))
         return DUSTLIB_INVALID_INPUT;
@@ -331,7 +348,7 @@ DustLibStatus DustLibTryThermalSputteringFraction(double density_g_cm3,
 DustLibStatus DustLibTryClassifyAGBEjecta(const DustLibModel *model,
     const double *ejecta, DustLibSource *source)
 {
-    if (!model || !ejecta || !source)
+    if (!DustLibHasMode(model, DUSTLIB_ELEMENTAL) || !ejecta || !source)
         return DUSTLIB_INVALID_INPUT;
 
     const double minimum = 1.0e-20;
@@ -347,7 +364,7 @@ DustLibStatus DustLibTryClassifyAGBEjecta(const DustLibModel *model,
 DustLibStatus DustLibTryCondense(const DustLibModel *model, DustLibSource source,
     size_t element_index, const double *ejecta, double *solid)
 {
-    if (!model || !ejecta || !solid || element_index >= model->element_count ||
+    if (!DustLibHasMode(model, DUSTLIB_ELEMENTAL) || !ejecta || !solid || element_index >= model->element_count ||
         (unsigned)source >= DUSTLIB_SOURCE_COUNT)
         return DUSTLIB_INVALID_INPUT;
 

@@ -199,6 +199,10 @@ static void CheckValidation(void)
     params.elements.atomic_weights = local_weights;
     DustLibModel *model;
     RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "disabled initialization");
+    if (DustLibGetMode(model) != DUSTLIB_ELEMENTAL || DustLibGetMode(NULL) != DUSTLIB_MODE_UNSET) {
+        fputs("incorrect mode for legacy profile or null model\n", stderr);
+        exit(EXIT_FAILURE);
+    }
     for (size_t i = 0; i < ELEMENTS; ++i) {
         if (DustLibGetDustProperties(model)[i].enabled) {
             fputs("disabled property enabled\n", stderr);

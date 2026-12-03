@@ -38,7 +38,14 @@ $(BUILD_DIR)/physics.o: src/physics.c src/dustlib_internal.h include/dustlib.h M
 $(BUILD_DIR)/accretion.o: src/accretion.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/libdustlib.a: $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/physics.o $(BUILD_DIR)/accretion.o
+$(BUILD_DIR)/zhukovska2008.o: src/zhukovska2008.c src/dustlib_internal.h include/dustlib_zhukovska2008.h include/dustlib.h Makefile $(CONFIGURATION)
+	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
+
+$(BUILD_DIR)/zhukovska2008_agb.o: src/zhukovska2008_agb.c src/dustlib_internal.h include/dustlib_zhukovska2008.h include/dustlib.h Makefile $(CONFIGURATION)
+	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
+
+$(BUILD_DIR)/libdustlib.a: $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/physics.o $(BUILD_DIR)/accretion.o \
+	$(BUILD_DIR)/zhukovska2008.o $(BUILD_DIR)/zhukovska2008_agb.o
 	rm -f $@.tmp
 	$(AR) rcs $@.tmp $^
 	mv -f $@.tmp $@
@@ -49,8 +56,14 @@ $(BUILD_DIR)/reference.o: tests/reference.c tests/reference.h Makefile $(CONFIGU
 $(BUILD_DIR)/test_dustlib: tests/test_dustlib.c tests/reference.h include/dustlib.h $(BUILD_DIR)/reference.o $(BUILD_DIR)/libdustlib.a
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(patsubst -Ofast,-O3,$(LDFLAGS)) $(DUSTLIB_FP_FLAGS) $< $(BUILD_DIR)/reference.o $(BUILD_DIR)/libdustlib.a -lm $(LDLIBS) -o $@
 
-check: $(BUILD_DIR)/test_dustlib
+$(BUILD_DIR)/test_zhukovska2008: tests/test_zhukovska2008.c include/dustlib_zhukovska2008.h include/dustlib.h $(BUILD_DIR)/libdustlib.a
+	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(patsubst -Ofast,-O3,$(LDFLAGS)) $(DUSTLIB_FP_FLAGS) $< $(BUILD_DIR)/libdustlib.a -lm $(LDLIBS) -o $@
+
+check: $(BUILD_DIR)/test_dustlib $(BUILD_DIR)/test_zhukovska2008
 	$(BUILD_DIR)/test_dustlib
+	$(BUILD_DIR)/test_zhukovska2008
 
 clean:
-	rm -f $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/physics.o $(BUILD_DIR)/accretion.o $(BUILD_DIR)/reference.o $(BUILD_DIR)/libdustlib.a $(BUILD_DIR)/libdustlib.a.tmp $(BUILD_DIR)/test_dustlib $(CONFIGURATION)
+	rm -f $(BUILD_DIR)/dustlib.o $(BUILD_DIR)/physics.o $(BUILD_DIR)/accretion.o $(BUILD_DIR)/reference.o \
+		$(BUILD_DIR)/zhukovska2008.o $(BUILD_DIR)/zhukovska2008_agb.o $(BUILD_DIR)/libdustlib.a \
+		$(BUILD_DIR)/libdustlib.a.tmp $(BUILD_DIR)/test_dustlib $(BUILD_DIR)/test_zhukovska2008 $(CONFIGURATION)

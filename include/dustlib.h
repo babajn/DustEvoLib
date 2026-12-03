@@ -16,8 +16,13 @@ typedef enum {
 } DustLibStatus;
 
 typedef enum {
-    DUSTLIB_STANDARD = 2 /* Keep the value used by existing callers. */
-} DustLibProfile;
+    DUSTLIB_MODE_UNSET = 0,
+    DUSTLIB_ELEMENTAL = 2,
+    DUSTLIB_SPECIES = 3,
+    DUSTLIB_STANDARD = DUSTLIB_ELEMENTAL /* Legacy name and value. */
+} DustLibMode;
+
+typedef DustLibMode DustLibProfile;
 
 typedef enum {
     DUSTLIB_ROLE_C,
@@ -102,7 +107,12 @@ typedef struct {
     double metallicity_over_solar;
 } DustLibAccretionInput;
 
-/* Set Standard defaults on zeroed parameters before applying overrides. */
+/* Select a mode on zeroed parameters before applying overrides. A successful
+ * selection enables dust and sets Elemental local defaults or clears them for Species.
+ * Only Elemental requires an element layout and accepts DustLibLocalParams.
+ * Species operations are declared in dustlib_zhukovska2008.h. */
+DustLibStatus DustLibSetRunParamMode(DustLibRunParams *params, DustLibMode mode);
+/* Compatibility alias for DustLibSetRunParamMode. DUSTLIB_STANDARD selects Elemental. */
 DustLibStatus DustLibSetRunParamProfile(DustLibRunParams *params, DustLibProfile profile);
 DustLibStatus DustLibSetRunParamEnabled(DustLibRunParams *params, bool enabled);
 DustLibStatus DustLibSetRunParamElements(DustLibRunParams *params, const DustLibElementLayout *elements);
@@ -111,9 +121,13 @@ DustLibStatus DustLibSetRunParamLocal(DustLibRunParams *params, const DustLibLoc
 /* Initialization copies required values. The table returned by the getter lives as long as the model. */
 DustLibStatus DustLibInitialize(const DustLibRunParams *params, DustLibModel **model);
 void DustLibFree(DustLibModel *model);
+/* Returns DUSTLIB_MODE_UNSET for NULL. */
+DustLibMode DustLibGetMode(const DustLibModel *model);
+/* Elemental properties only. Returns NULL for Species or a NULL model. */
 const DustLibElementProperties *DustLibGetDustProperties(const DustLibModel *model);
 
-/* Calculations leave the destination untouched on error. The model is read-only. */
+/* The routines taking a model below require Elemental mode. Calculations leave
+ * the destination untouched on error. The model is read-only. */
 DustLibStatus DustLibTryAccretionTimescale(const DustLibModel *model,
     const DustLibAccretionInput *input, double *years);
 /* Both element quantities must use the same mass or surface density unit. Rates are per year. */

@@ -4,6 +4,7 @@
 #include "dustlib.h"
 
 struct DustLibModel {
+    DustLibMode mode;
     bool enabled;
     DustLibLocalParams local;
     size_t element_count;
@@ -12,6 +13,11 @@ struct DustLibModel {
     double solar_metal_mass_fraction;
     DustLibElementProperties properties[];
 };
+
+static inline bool DustLibHasMode(const DustLibModel *model, DustLibMode mode)
+{
+    return model && model->mode == mode;
+}
 
 static inline bool DustLibUsesColdFraction(const DustLibModel *model)
 {
