@@ -240,6 +240,10 @@ build/icx/test_dustlib --trace >build/icx/results.tsv
 cmp build/gcc/results.tsv build/icx/results.tsv
 ```
 
+### Baba et al. (2023) の再現
+
+OneZoneGCE の基準モデルと、Dwek–Asano（Elemental）・Zhukovska（Species）の比較ノートブックを実行できます。 [観測表の入手と再現手順](examples/baba2023/README.md)
+
 ### 過去の計算の再現
 
 ライブラリ切り出し前の ASURA `8afe6947` と `dust_one_zone` `c5955e5d` に対応する式は、旧版の履歴にあります。再現時は、計算に使ったホスト側のコミットと DustEvoLib の版を組にして使います。 [旧プロファイルを含む版](https://github.com/babajn/DustEvoLib/tree/d63a2028305a939eb15ee989b1c62d800c790cbd)

@@ -1,0 +1,7 @@
+astropy
+ipykernel
+matplotlib>=3.6
+matplotlib-inline
+nbformat
+numpy
+pandas
