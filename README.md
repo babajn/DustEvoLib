@@ -5,7 +5,7 @@ DustEvoLib は、星間ダストの進化を計算する C99 ライブラリで�
 | モード | ホストが保持する状態 | 公開ヘッダー |
 | --- | --- | --- |
 | [Elemental](#elemental)（Dwek–Asano 系） | 元素ごとの固相質量 | [`dustlib.h`](include/dustlib.h) |
-| [Species](#species)（Zhukovska 系） | ガス粒子・円環ごとのダスト種別質量 | [`dustlib_zhukovska2008.h`](include/dustlib_zhukovska2008.h) |
+| [Species](#species)（Zhukovska 系） | ガス粒子・円環ごとのダスト種別質量 | [`dustlib_species.h`](include/dustlib_species.h) |
 
 [ビルドとテスト](#ビルドとテスト) · [初期化](#初期化) · [熱スパッタリング](#熱スパッタリング) · [参考文献](#参考文献)
 
@@ -36,13 +36,15 @@ make check
 
 ### Elemental の設定と API
 
-`DustLibSetRunParamElements` にホストの元素数、元素ロールと配列インデックスの対応、原子量、太陽金属質量分率を渡します。必要に応じて `DustLibSetRunParamLocal` で `DustLibLocalParams` を上書きします。旧 API の `DustLibSetRunParamProfile(&params, DUSTLIB_STANDARD)` でも Elemental を選べます。
+`DustLibSetElementalLayout` にホストの元素数、元素ロールと配列インデックスの対応、原子量、太陽金属質量分率を渡します。必要に応じて `DustLibSetElementalLocalParams` で `DustLibLocalParams` を上書きします。
+
+モードを使う計算関数は `DustLibTryElemental*` または `DustLibTrySpecies*` という名前です。
 
 | 過程 | API |
 | --- | --- |
-| [降着成長](#降着成長) | `DustLibTryAccretionTimescale`、`DustLibTryAccretionGrowthRate`、`DustLibTryAccretionIncrements` |
-| [超新星衝撃波による破壊](#超新星衝撃波による破壊) | `DustLibTryDestructionFractionPerEvent`、`DustLibTryDestructionRate`、`DustLibTryDestructionTimescaleDiagnostic` |
-| [恒星放出物中での凝縮](#恒星放出物中での凝縮) | `DustLibTryCondense`、`DustLibTryClassifyAGBEjecta` |
+| [降着成長](#降着成長) | `DustLibTryElementalAccretionTimescale`、`DustLibTryElementalAccretionGrowthRate`、`DustLibTryElementalAccretionIncrements` |
+| [超新星衝撃波による破壊](#超新星衝撃波による破壊) | `DustLibTryElementalDestructionFractionPerEvent`、`DustLibTryElementalDestructionRate`、`DustLibTryElementalDestructionTimescaleDiagnostic` |
+| [恒星放出物中での凝縮](#恒星放出物中での凝縮) | `DustLibTryElementalCondense`、`DustLibTryElementalClassifyAGBEjecta` |
 
 ### 支配方程式
 
@@ -92,7 +94,7 @@ $`Z`$ は `DustLibAccretionInput.metallicity_over_solar` に元素レイアウ�
 
 #### 有限ステップの成長量
 
-`DustLibTryAccretionIncrements` は、年単位の有限ステップ $`\Delta t`$ における結合した成長量 $`\Delta_i`$ を返します。全質量、固相質量、増分は設定した元素レイアウトに従い、同じ質量または面密度の単位を使います。入力する全質量と固相質量は非負です。
+`DustLibTryElementalAccretionIncrements` は、年単位の有限ステップ $`\Delta t`$ における結合した成長量 $`\Delta_i`$ を返します。全質量、固相質量、増分は設定した元素レイアウトに従い、同じ質量または面密度の単位を使います。入力する全質量と固相質量は非負です。
 
 **難揮発性元素**については、Mg、Si、S、Ca、Fe の陽的 Euler 増分は、それぞれ対応する気相の量で上限を設けます。
 
@@ -118,7 +120,7 @@ $`f_{\mathrm{C,max}}`$ は `DustLibLocalParams.carbon_max_fraction` で、0 か�
 
 物理的に妥当な初期量であれば、有限の増分を固相質量に binary64 で加えても上限を超えません。オプションの診断出力は、元素ロールごとの上限の適用と酸素による縮小を報告します。全質量を超えた量は、時間ステップがゼロでも数えます。
 
-この関数は上限つきの陽的 Euler 増分を返すので、呼び出し側のモデルは既存の時間積分をそのまま使え、同じ状態から増加と減少を評価できます。1 元素の成長率は `DustLibTryAccretionGrowthRate` で求められます。
+この関数は上限つきの陽的 Euler 増分を返すので、呼び出し側のモデルは既存の時間積分をそのまま使え、同じ状態から増加と減少を評価できます。1 元素の成長率は `DustLibTryElementalAccretionGrowthRate` で求められます。
 
 ### 超新星衝撃波による破壊
 
@@ -140,7 +142,7 @@ $`n_{\mathrm{SN}}`$ は `DustLibLocalParams.sn_ambient_density_cm3` から読み
 
 ### 恒星放出物中での凝縮
 
-ホストは、重み付け前の AGB 放出物をホストの質量単位で `DustLibTryClassifyAGBEjecta` に渡します。DustEvoLib は設定した原子量で C と O の質量を個数に換算し、ASURA と同じ個数の下限 $`10^{-20}`$ を適用します。C/O 比が 1 より大きければ炭素過剰、それ以外（NaN を含む）は酸素過剰とします。
+ホストは、重み付け前の AGB 放出物をホストの質量単位で `DustLibTryElementalClassifyAGBEjecta` に渡します。DustEvoLib は設定した原子量で C と O の質量を個数に換算し、ASURA と同じ個数の下限 $`10^{-20}`$ を適用します。C/O 比が 1 より大きければ炭素過剰、それ以外（NaN を含む）は酸素過剰とします。
 
 炭素過剰の AGB 放出物では、Elemental は過剰炭素の質量に炭素の凝縮効率 $`f_{\mathrm{C},s}`$ を掛け、下限ゼロで切ります（$`s`$ は炭素過剰の AGB 星）。
 
@@ -164,36 +166,34 @@ $`n_{\mathrm{SN}}`$ は `DustLibLocalParams.sn_ambient_density_cm3` から読み
 | --- | --- |
 | 降着成長・SN 破壊 | `DustLibTrySpeciesGrow`、`DustLibTrySpeciesDestroy` |
 | 恒星からの供給 | `DustLibTrySpeciesSNYield`、`DustLibTrySpeciesAGBYield`、`DustLibTrySpeciesAGBIntegratedYield` |
-| 元素別固相量への換算・元素収支制限 | `DustLibZhukovska2008Project`、`DustLibZhukovska2008Limit`、`DustLibZhukovskaISMLimit` |
+| 元素別固相量への換算・元素収支制限 | `DustLibSpeciesProject`、`DustLibSpeciesLimit`、`DustLibSpeciesLimitISM` |
 
 - 成長と元素収支制限に渡す `total` は、元素ごとの気相と固相の合計です。`h` は水素の質量です。円環では水素・各元素・ダスト状態に同じ面密度の単位を使えます。
 - SN 破壊には、区間内に配分した超新星数を ISM 質量（M☉）で割った値を渡します。円環では区間の SN 発生数の面密度を ISM 面密度で割ります。
 - ダスト無効時も入力を検査します。有効な入力では成長と破壊は状態を変更せず、恒星供給はゼロです。AGB 積分には非 NULL の IMF 関数が必要で、ダスト無効時はその関数を実行しません。
 
-既存の `DustLibZhukovska2008*` と `DustLibZhukovskaISM*` はモデル初期化を必要としない入口です。
-
 ### Zhukovska et al. (2008)
 
-- `DustLibZhukovska2008SNYield` は式 (16)–(21) と表5の凝縮効率を用います。
-  `DustLibZhukovska2008AGBYield` は付録 A.1 の収量を初期質量と金属質量分率で線形補間します。
+- `DustLibTrySpeciesSNYield` は式 (16)–(21) と表5の凝縮効率を用います。
+  `DustLibTrySpeciesAGBYield` は付録 A.1 の収量を初期質量と金属質量分率で線形補間します。
   初期質量の適用範囲は 0.8–8 M☉ で、表の端から適用範囲の端までは最寄りの収量を使います。
-  金属質量分率も表の端で固定します。`DustLibZhukovska2008AGBIntegratedYield` は、
+  金属質量分率も表の端で固定します。`DustLibTrySpeciesAGBIntegratedYield` は、
   呼び出し側から初期質量関数を受け取り、表の質量格子で区間を分けて積分します。
-- `DustLibZhukovska2008Grow` は式 (31)、(42)、(45) と、§4.3 の初期凝縮率の近似を使います。
+- `DustLibTrySpeciesGrow` は式 (31)、(42)、(45) と、§4.3 の初期凝縮率の近似を使います。
   1 ステップの間は雲から戻る物質の凝縮率を固定し、式 (42) を指数緩和として積分します。
   呼び出し側は各ステップの分子雲の ISM 質量割合（0 から 1）を `cloud_fraction` に渡せます。
   正の時間幅では、割合 0 で交換がゼロ、割合 1 で有限ステップの交換割合が 1 になる極限を使います。
   式 (45) が負の成長を予測する場合は成長をゼロとし、気相元素の残量で増加量を制限します。
   恒星由来のダストも成長の種になり、新たに凝縮した質量は分子雲由来の成分に加えます。
   元素への換算では、恒星由来のシリケートにも §4.3.1 の平均組成を使います。
-- `DustLibZhukovska2008Destroy` は式 (24) と表5の寿命を使います。
+- `DustLibTrySpeciesDestroy` は式 (24) と表5の寿命を使います。
   既定の参照 ISM 面密度は 9.7 M☉ pc⁻²、SN 率は 1.84 × 10⁻¹¹ pc⁻² yr⁻¹ で、表1のモデル値です。
 
 [Zhukovska et al. (2008)](https://arxiv.org/html/0706.1155) · [AGB 収量表 A.1](https://www.aanda.org/articles/aa/pdf/2008/08/aa7789-07.pdf#page=29)
 
 ### 冷たい中性ガスでの成長と金属鉄の包有物
 
-2008 年版のみを使う場合は、成長と破壊の `ism` に `NULL` を渡します。拡張を使う場合は `DustLibZhukovskaISMDefaultParams` で既定値を取得し、必要なフラグを設定して渡します。既定では両拡張とも無効です。
+2008 年版のみを使う場合は、成長と破壊の `ism` に `NULL` を渡します。拡張を使う場合は `DustLibSpeciesDefaultISMParams` で既定値を取得し、必要なフラグを設定して渡します。既定では両拡張とも無効です。
 
 - `use_cnm_silicate` は冷たい中性ガス（CNM）で、既存のシリケートに気相の Si などを降着させます。Si を成長率の鍵元素とし、2008 年モデルのシリケート組成に従って各元素の残量で成長を制限します。付着係数は 300 K 以下で 1、300 K を超えると 0 です。クーロン集束を含む有効半径の既定値は 7.7 nm です。[Zhukovska et al. (2016), 式 (5)–(9)・表 2](https://doi.org/10.3847/0004-637X/831/2/147)
 - `use_iron_inclusions` は 300 K 未満の CNM で自由な金属鉄を成長させ、有効半径の既定値に 0.038 nm を使います。これはクーロン集束を含む断面積の換算値です。2008 年モデルのシリケート格子内の Fe はそのまま追跡し、2018 年の基準値 70% は金属鉄に対する包有率として適用します。成長・破壊の更新で金属鉄を即時に再配分します。自由な金属鉄はシリケートと同じ超新星衝撃波の生存率を使い、包有鉄は衝撃波による直接の損失を受けません。[Zhukovska et al. (2018), §4.3](https://doi.org/10.3847/1538-4357/aab438)
@@ -202,7 +202,7 @@ CNM の質量割合は全 ISM に対する値で、分子雲の割合との和�
 
 同じ状態の成長・破壊・再開には同じ拡張フラグを使います。分子雲と CNM の局所条件はステップごとに更新できます。包有鉄を含む状態を 2008 年版の破壊処方に渡すと、包有鉄にも破壊が適用されます。
 
-ホストは拡張成分も含めて輸送し、輸送や混合の後で `DustLibZhukovskaISMLimit` を使って元素収支を制限します。状態を保存する場合は、保存形式の版、成分数、拡張設定を記録します。
+ホストは拡張成分も含めて輸送し、輸送や混合の後で `DustLibSpeciesLimitISM` を使って元素収支を制限します。状態を保存する場合は、保存形式の版、成分数、拡張設定を記録します。
 
 ## 熱スパッタリング
 

@@ -40,10 +40,10 @@ $(BUILD_DIR)/elemental_physics.o: src/elemental_physics.c src/dustlib_internal.h
 $(BUILD_DIR)/elemental_accretion.o: src/elemental_accretion.c src/dustlib_internal.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/species_zhukovska.o: src/species_zhukovska.c src/dustlib_internal.h include/dustlib_zhukovska2008.h include/dustlib.h Makefile $(CONFIGURATION)
+$(BUILD_DIR)/species_zhukovska.o: src/species_zhukovska.c src/dustlib_internal.h include/dustlib_species.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
-$(BUILD_DIR)/species_zhukovska_agb.o: src/species_zhukovska_agb.c src/dustlib_internal.h include/dustlib_zhukovska2008.h include/dustlib.h Makefile $(CONFIGURATION)
+$(BUILD_DIR)/species_zhukovska_agb.o: src/species_zhukovska_agb.c src/dustlib_internal.h include/dustlib_species.h include/dustlib.h Makefile $(CONFIGURATION)
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(DUSTLIB_FP_FLAGS) -c $< -o $@
 
 $(BUILD_DIR)/libdustlib.a: $(DUSTLIB_OBJECTS)
@@ -57,7 +57,7 @@ $(BUILD_DIR)/reference.o: tests/reference.c tests/reference.h Makefile $(CONFIGU
 $(BUILD_DIR)/test_dustlib: tests/test_dustlib.c tests/reference.h include/dustlib.h $(BUILD_DIR)/reference.o $(BUILD_DIR)/libdustlib.a
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(patsubst -Ofast,-O3,$(LDFLAGS)) $(DUSTLIB_FP_FLAGS) $< $(BUILD_DIR)/reference.o $(BUILD_DIR)/libdustlib.a -lm $(LDLIBS) -o $@
 
-$(BUILD_DIR)/test_zhukovska2008: tests/test_zhukovska2008.c include/dustlib_zhukovska2008.h include/dustlib.h $(BUILD_DIR)/libdustlib.a
+$(BUILD_DIR)/test_zhukovska2008: tests/test_zhukovska2008.c include/dustlib_species.h include/dustlib.h $(BUILD_DIR)/libdustlib.a
 	$(CC) $(CPPFLAGS) -Iinclude $(DUSTLIB_CFLAGS) -std=c99 $(patsubst -Ofast,-O3,$(LDFLAGS)) $(DUSTLIB_FP_FLAGS) $< $(BUILD_DIR)/libdustlib.a -lm $(LDLIBS) -o $@
 
 check: $(BUILD_DIR)/test_dustlib $(BUILD_DIR)/test_zhukovska2008

@@ -19,22 +19,22 @@ static inline bool DustLibHasMode(const DustLibModel *model, DustLibMode mode)
     return model && model->mode == mode;
 }
 
-static inline bool DustLibUsesColdFraction(const DustLibModel *model)
+static inline bool DustLibElementalUsesColdFraction(const DustLibModel *model)
 {
     return model->local.growth_mode == DUSTLIB_GROWTH_COLD_FRACTION;
 }
 
-double DustLibComputeAccretionTimescale(const DustLibModel *model, const DustLibAccretionInput *input);
-double DustLibComputeGrowthRate(const DustLibModel *model, const DustLibAccretionInput *input,
+double DustLibElementalComputeAccretionTimescale(const DustLibModel *model, const DustLibAccretionInput *input);
+double DustLibElementalComputeGrowthRate(const DustLibModel *model, const DustLibAccretionInput *input,
     double total, double solid);
-void DustLibComputeAccretionIncrements(const DustLibModel *model, double time, double dt,
+void DustLibElementalComputeAccretionIncrements(const DustLibModel *model, double time, double dt,
     const double *total, const double *solid, double *increments, DustLibAccretionDiagnostics *diagnostics);
-double DustLibComputeDestructionFraction(const DustLibModel *model, double gas_mass, double metallicity);
-double DustLibComputeDestructionDiagnostic(const DustLibModel *model, double gas_mass,
+double DustLibElementalComputeDestructionFraction(const DustLibModel *model, double gas_mass, double metallicity);
+double DustLibElementalComputeDestructionDiagnostic(const DustLibModel *model, double gas_mass,
     double metallicity, double sn_equivalent);
-double DustLibComputeDestructionRate(const DustLibModel *model, double solid, double ism,
+double DustLibElementalComputeDestructionRate(const DustLibModel *model, double solid, double ism,
     double sn_rate, double metallicity_over_solar);
-double DustLibComputeCondense(const DustLibModel *model, DustLibSource source,
+double DustLibElementalComputeCondense(const DustLibModel *model, DustLibSource source,
     size_t index, const double *ejecta);
 
 #endif

@@ -1,7 +1,7 @@
 /* Keep test checks and the calls they exercise active in release builds. */
 #undef NDEBUG
 
-#include "dustlib_zhukovska2008.h"
+#include "dustlib_species.h"
 
 #include <assert.h>
 #include <math.h>
@@ -32,50 +32,50 @@ static double InvalidIMF(double mass)
     return NAN;
 }
 
-static void TestStellarYields(void)
+static void TestStellarYields(const DustLibModel *model)
 {
     const DustLibZhukovska2008Elements ejecta = {.h = 10.0, .c = 2.0, .o = 6.0,
         .mg = 1.0, .si = 3.0, .fe = 5.0};
     DustLibZhukovska2008State state;
-    assert(DustLibZhukovska2008SNYield(DUSTLIB_SNII, &ejecta, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesSNYield(model, DUSTLIB_SNII, &ejecta, &state) == DUSTLIB_OK);
     Near(state.mass[DUSTLIB_Z08_SNII_CARBON], 0.3);
     Near(state.mass[DUSTLIB_Z08_SNII_SILICATE], 0.00035 * 3.0 * 121.41 / 28.085);
     Near(state.mass[DUSTLIB_Z08_SNII_SIC], 0.0003 * 3.0 * (12.01 + 28.085) / 28.085);
     Near(state.mass[DUSTLIB_Z08_SNII_IRON], 0.005);
-    const DustLibZhukovska2008Elements projected = DustLibZhukovska2008Project(&state);
+    const DustLibZhukovska2008Elements projected = DustLibSpeciesProject(&state);
     Near(projected.c + projected.o + projected.mg + projected.si + projected.fe, TotalDust(&state));
     assert(projected.h == 0.0);
 
-    assert(DustLibZhukovska2008SNYield(DUSTLIB_SNIA, &ejecta, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesSNYield(model, DUSTLIB_SNIA, &ejecta, &state) == DUSTLIB_OK);
     Near(state.mass[DUSTLIB_Z08_SNIA_IRON], 0.025);
     Near(TotalDust(&state), 0.025);
-    assert(DustLibZhukovska2008SNYield(DUSTLIB_AGB_C_RICH, &ejecta, &state) == DUSTLIB_INVALID_INPUT);
+    assert(DustLibTrySpeciesSNYield(model, DUSTLIB_AGB_C_RICH, &ejecta, &state) == DUSTLIB_INVALID_INPUT);
     Near(TotalDust(&state), 0.025);
 
-    assert(DustLibZhukovska2008AGBYield(1.8, 0.001, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesAGBYield(model, 1.8, 0.001, &state) == DUSTLIB_OK);
     Near(state.mass[DUSTLIB_Z08_AGB_CARBON], 3.827e-3);
     Near(state.mass[DUSTLIB_Z08_AGB_SIC], 1.122e-9);
     assert(state.mass[DUSTLIB_Z08_AGB_SILICATE] == 0.0);
-    assert(DustLibZhukovska2008AGBYield(1.85, 0.0015, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesAGBYield(model, 1.85, 0.0015, &state) == DUSTLIB_OK);
     Near(state.mass[DUSTLIB_Z08_AGB_CARBON], (3.827e-3 + 4.209e-3 + 3.188e-3 + 3.674e-3) / 4.0);
-    assert(DustLibZhukovska2008AGBYield(9.0, 0.02, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesAGBYield(model, 9.0, 0.02, &state) == DUSTLIB_OK);
     assert(TotalDust(&state) == 0.0);
 
     /* Integrate across the narrow 4.0–4.01 Msun interval as well as the
      * following wider segment. The yield is linear within each segment. */
-    assert(DustLibZhukovska2008AGBIntegratedYield(4.0, 4.5, 0.001, ConstantIMF, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesAGBIntegratedYield(model, 4.0, 4.5, 0.001, ConstantIMF, &state) == DUSTLIB_OK);
     Near(state.mass[DUSTLIB_Z08_AGB_CARBON], (4.01 - 4.0) * (1.283e-2 + 1.286e-2) / 2.0
         + (4.5 - 4.01) * (1.286e-2 + 5.789e-4) / 2.0);
-    assert(DustLibZhukovska2008AGBIntegratedYield(0.1, 0.7, 0.001, ConstantIMF, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesAGBIntegratedYield(model, 0.1, 0.7, 0.001, ConstantIMF, &state) == DUSTLIB_OK);
     assert(TotalDust(&state) == 0.0);
 }
 
-static void TestCloudGrowth(void)
+static void TestCloudGrowth(const DustLibModel *model)
 {
-    const DustLibZhukovska2008Params params = DustLibZhukovska2008DefaultParams();
+    const DustLibZhukovska2008Params params = DustLibSpeciesDefaultParams();
     const DustLibZhukovska2008Elements total = {.h = 1.0, .c = 0.002};
     DustLibZhukovska2008State state = {0};
-    assert(DustLibZhukovska2008Grow(&params, &total, 1e7, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, NULL, &total, 1e7, &state) == DUSTLIB_OK);
     assert(TotalDust(&state) == 0.0);
 
     /* Eqs. (31), (42), (45) with a carbon-only seed and a fixed cloud target. */
@@ -86,62 +86,62 @@ static void TestCloudGrowth(void)
     const double returned = 1.0 / sqrt(1.0 + 1.0 / (condensation * condensation));
     const double gain = (returned * carbon_max - seed) * (1.0 - exp(-0.25));
     state.mass[DUSTLIB_Z08_SNII_CARBON] = seed;
-    assert(DustLibZhukovska2008Grow(&params, &total, 1e7, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, NULL, &total, 1e7, &state) == DUSTLIB_OK);
     Near(state.mass[DUSTLIB_Z08_SNII_CARBON], seed);
     Near(state.mass[DUSTLIB_Z08_CLOUD_CARBON], gain);
     const DustLibZhukovska2008State previous = state;
-    assert(DustLibZhukovska2008Grow(&params, &total, -1.0, &state) == DUSTLIB_INVALID_INPUT);
+    assert(DustLibTrySpeciesGrow(model, &params, NULL, &total, -1.0, &state) == DUSTLIB_INVALID_INPUT);
     Near(TotalDust(&state), TotalDust(&previous));
 }
 
-static void TestFullCloudFraction(void)
+static void TestFullCloudFraction(const DustLibModel *model)
 {
-    DustLibZhukovska2008Params params = DustLibZhukovska2008DefaultParams();
+    DustLibZhukovska2008Params params = DustLibSpeciesDefaultParams();
     const DustLibZhukovska2008Elements total = {.h = 1.0, .c = 0.02};
     const DustLibZhukovska2008State seed = {.mass = {[DUSTLIB_Z08_AGB_CARBON] = 0.001}};
     DustLibZhukovska2008State near_full = seed;
     params.cloud_fraction = nextafter(1.0, 0.0);
-    assert(DustLibZhukovska2008Grow(&params, &total, 1e7, &near_full) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, NULL, &total, 1e7, &near_full) == DUSTLIB_OK);
 
     DustLibZhukovska2008State full = seed;
     params.cloud_fraction = 1.0;
-    assert(DustLibZhukovska2008Grow(&params, &total, 0.0, &full) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, NULL, &total, 0.0, &full) == DUSTLIB_OK);
     assert(full.mass[DUSTLIB_Z08_CLOUD_CARBON] == 0.0);
-    assert(DustLibZhukovska2008Grow(&params, &total, 1e7, &full) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, NULL, &total, 1e7, &full) == DUSTLIB_OK);
     assert(full.mass[DUSTLIB_Z08_CLOUD_CARBON] > 0.0);
     assert(full.mass[DUSTLIB_Z08_CLOUD_CARBON] == near_full.mass[DUSTLIB_Z08_CLOUD_CARBON]);
 
-    DustLibZhukovskaISMParams ism = DustLibZhukovskaISMDefaultParams();
+    DustLibZhukovskaISMParams ism = DustLibSpeciesDefaultISMParams();
     ism.use_cnm_silicate = true;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e7, &full) == DUSTLIB_INVALID_INPUT);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e7, &full) == DUSTLIB_INVALID_INPUT);
     ism.cnm_fraction = 0.0;
     full = seed;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e7, &full) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e7, &full) == DUSTLIB_OK);
     assert(full.mass[DUSTLIB_Z08_CLOUD_CARBON] == near_full.mass[DUSTLIB_Z08_CLOUD_CARBON]);
 
     params.cloud_fraction = nextafter(1.0, 2.0);
-    assert(DustLibZhukovska2008Grow(&params, &total, 1e7, &full) == DUSTLIB_INVALID_INPUT);
+    assert(DustLibTrySpeciesGrow(model, &params, NULL, &total, 1e7, &full) == DUSTLIB_INVALID_INPUT);
 }
 
-static void TestBudgetAndDestruction(void)
+static void TestBudgetAndDestruction(const DustLibModel *model)
 {
-    const DustLibZhukovska2008Params params = DustLibZhukovska2008DefaultParams();
+    const DustLibZhukovska2008Params params = DustLibSpeciesDefaultParams();
     const DustLibZhukovska2008Elements total = {.h = 1.0, .c = 0.002, .o = 0.02,
         .mg = 0.002, .si = 0.003, .fe = 0.001};
     DustLibZhukovska2008State state = {.mass = {
         [DUSTLIB_Z08_AGB_SIC] = 0.001, [DUSTLIB_Z08_AGB_CARBON] = 0.001,
         [DUSTLIB_Z08_SNII_SILICATE] = 0.001, [DUSTLIB_Z08_SNIA_IRON] = 0.004,
     }};
-    DustLibZhukovska2008Limit(&total, &state);
-    assert(DustLibZhukovska2008Grow(&params, &total, 1e10, &state) == DUSTLIB_OK);
-    const DustLibZhukovska2008Elements projected = DustLibZhukovska2008Project(&state);
+    DustLibSpeciesLimit(&total, &state);
+    assert(DustLibTrySpeciesGrow(model, &params, NULL, &total, 1e10, &state) == DUSTLIB_OK);
+    const DustLibZhukovska2008Elements projected = DustLibSpeciesProject(&state);
     assert(projected.c <= total.c && projected.o <= total.o && projected.mg <= total.mg &&
         projected.si <= total.si && projected.fe <= total.fe);
 
     const double silicate = state.mass[DUSTLIB_Z08_SNII_SILICATE];
     const double iron = state.mass[DUSTLIB_Z08_SNIA_IRON];
     const double exposure = params.reference_sn_pc2_yr / params.reference_ism_msun_pc2 * 4e8;
-    assert(DustLibZhukovska2008Destroy(&params, exposure, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesDestroy(model, &params, NULL, exposure, &state) == DUSTLIB_OK);
     Near(state.mass[DUSTLIB_Z08_SNII_SILICATE], silicate * exp(-1.0));
     Near(state.mass[DUSTLIB_Z08_SNIA_IRON], iron * exp(-2.0 / 3.0));
 }
@@ -155,9 +155,9 @@ static void TestBudgetAtSubnormalMasses(void)
         [DUSTLIB_Z08_AGB_IRON] = quantum, [DUSTLIB_Z08_SNIA_IRON] = quantum,
         [DUSTLIB_Z08_CNM_IRON] = quantum, [DUSTLIB_Z08_PROTECTED_IRON] = quantum,
     }};
-    assert(DustLibZhukovska2008Project(&state).fe > total.fe);
-    DustLibZhukovskaISMLimit(&total, &state);
-    const DustLibZhukovska2008Elements solid = DustLibZhukovska2008Project(&state);
+    assert(DustLibSpeciesProject(&state).fe > total.fe);
+    DustLibSpeciesLimitISM(&total, &state);
+    const DustLibZhukovska2008Elements solid = DustLibSpeciesProject(&state);
     assert(solid.fe >= 0.0 && solid.fe <= total.fe);
     assert(solid.c == total.c);
 }
@@ -168,10 +168,10 @@ static void EqualState(const DustLibZhukovska2008State *actual, const DustLibZhu
         assert(actual->mass[i] == expected->mass[i]);
 }
 
-static void TestISMOptionsOff(void)
+static void TestISMOptionsOff(const DustLibModel *model)
 {
-    const DustLibZhukovska2008Params params = DustLibZhukovska2008DefaultParams();
-    const DustLibZhukovskaISMParams ism = DustLibZhukovskaISMDefaultParams();
+    const DustLibZhukovska2008Params params = DustLibSpeciesDefaultParams();
+    const DustLibZhukovskaISMParams ism = DustLibSpeciesDefaultISMParams();
     const DustLibZhukovska2008Elements total = {.h = 0.7, .c = 0.002, .o = 0.01,
         .mg = 0.001, .si = 0.001, .fe = 0.002};
     DustLibZhukovska2008State original = {.mass = {
@@ -180,19 +180,19 @@ static void TestISMOptionsOff(void)
     }};
     DustLibZhukovska2008State extended = original;
     assert(!ism.use_cnm_silicate && !ism.use_iron_inclusions);
-    assert(DustLibZhukovska2008Grow(&params, &total, 1e7, &original) == DUSTLIB_OK);
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e7, &extended) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, NULL, &total, 1e7, &original) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e7, &extended) == DUSTLIB_OK);
     EqualState(&extended, &original);
-    assert(DustLibZhukovska2008Destroy(&params, 1e-5, &original) == DUSTLIB_OK);
-    assert(DustLibZhukovskaISMDestroy(&params, &ism, 1e-5, &extended) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesDestroy(model, &params, NULL, 1e-5, &original) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesDestroy(model, &params, &ism, 1e-5, &extended) == DUSTLIB_OK);
     EqualState(&extended, &original);
 }
 
-static void TestCNMSilicateGrowth(void)
+static void TestCNMSilicateGrowth(const DustLibModel *model)
 {
-    DustLibZhukovska2008Params params = DustLibZhukovska2008DefaultParams();
+    DustLibZhukovska2008Params params = DustLibSpeciesDefaultParams();
     params.cloud_fraction = 0.0;
-    DustLibZhukovskaISMParams ism = DustLibZhukovskaISMDefaultParams();
+    DustLibZhukovskaISMParams ism = DustLibSpeciesDefaultISMParams();
     ism.use_cnm_silicate = true;
     ism.cnm_fraction = 0.3;
     ism.cnm_temperature_K = 100.0;
@@ -202,7 +202,7 @@ static void TestCNMSilicateGrowth(void)
         [DUSTLIB_Z08_SNII_SILICATE] = 0.0001, [DUSTLIB_Z08_SNII_CARBON] = 0.0001,
     }};
     DustLibZhukovska2008State cold = seed;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e4, &cold) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e4, &cold) == DUSTLIB_OK);
     const double gain = cold.mass[DUSTLIB_Z08_CNM_SILICATE];
     assert(gain > 0.0);
     cold.mass[DUSTLIB_Z08_CNM_SILICATE] = 0.0;
@@ -211,35 +211,35 @@ static void TestCNMSilicateGrowth(void)
     // A smaller effective radius gives more growth before the element cap.
     ism.cnm_silicate_effective_radius_nm *= 0.5;
     cold = seed;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e4, &cold) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e4, &cold) == DUSTLIB_OK);
     assert(cold.mass[DUSTLIB_Z08_CNM_SILICATE] > gain);
 
     DustLibZhukovska2008State no_seed = {0};
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e4, &no_seed) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e4, &no_seed) == DUSTLIB_OK);
     assert(TotalDust(&no_seed) == 0.0);
 
     ism.cnm_temperature_K = 300.0;
     cold = seed;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e4, &cold) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e4, &cold) == DUSTLIB_OK);
     assert(cold.mass[DUSTLIB_Z08_CNM_SILICATE] > 0.0);
 
     ism.cnm_temperature_K = 301.0;
     DustLibZhukovska2008State warm = seed;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e4, &warm) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e4, &warm) == DUSTLIB_OK);
     EqualState(&warm, &seed);
 
     ism.cnm_temperature_K = 100.0;
     ism.cnm_fraction = 0.81;
     params.cloud_fraction = 0.20;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e4, &warm) == DUSTLIB_INVALID_INPUT);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e4, &warm) == DUSTLIB_INVALID_INPUT);
     EqualState(&warm, &seed);
 }
 
-static void TestIronProtection(void)
+static void TestIronProtection(const DustLibModel *model)
 {
-    DustLibZhukovska2008Params params = DustLibZhukovska2008DefaultParams();
+    DustLibZhukovska2008Params params = DustLibSpeciesDefaultParams();
     params.cloud_fraction = 0.0;
-    DustLibZhukovskaISMParams ism = DustLibZhukovskaISMDefaultParams();
+    DustLibZhukovskaISMParams ism = DustLibSpeciesDefaultISMParams();
     ism.use_iron_inclusions = true;
     ism.cnm_fraction = 0.0;
     ism.protected_iron_target_fraction = 0.7;
@@ -249,17 +249,17 @@ static void TestIronProtection(void)
         [DUSTLIB_Z08_SNII_SILICATE] = 0.001, [DUSTLIB_Z08_SNIA_IRON] = 0.0005,
     }};
     const DustLibZhukovska2008State seed = state;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 0.0, &state) == DUSTLIB_OK);
-    assert(DustLibZhukovskaISMDestroy(&params, &ism, 0.0, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 0.0, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesDestroy(model, &params, &ism, 0.0, &state) == DUSTLIB_OK);
     EqualState(&state, &seed);
 
     const double initial_mass = TotalDust(&state);
     const double initial_metallic_iron = state.mass[DUSTLIB_Z08_SNIA_IRON];
-    const double initial_fe = DustLibZhukovska2008Project(&state).fe;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e4, &state) == DUSTLIB_OK);
+    const double initial_fe = DustLibSpeciesProject(&state).fe;
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e4, &state) == DUSTLIB_OK);
     const double protected = state.mass[DUSTLIB_Z08_PROTECTED_IRON];
     Near(protected, 0.7 * initial_metallic_iron);
-    Near(DustLibZhukovska2008Project(&state).fe, initial_fe);
+    Near(DustLibSpeciesProject(&state).fe, initial_fe);
     Near(TotalDust(&state), initial_mass);
     assert(state.mass[DUSTLIB_Z08_SNII_SILICATE] == 0.001);
     assert(state.mass[DUSTLIB_Z08_CNM_IRON] == 0.0);
@@ -268,8 +268,8 @@ static void TestIronProtection(void)
     const double survival = exp(-1.0);
     const double surviving_metallic_iron = protected + survival * (initial_metallic_iron - protected);
     const double surviving_lattice_iron = survival * (initial_fe - initial_metallic_iron);
-    assert(DustLibZhukovskaISMDestroy(&params, &ism, exposure, &state) == DUSTLIB_OK);
-    Near(DustLibZhukovska2008Project(&state).fe, surviving_metallic_iron + surviving_lattice_iron);
+    assert(DustLibTrySpeciesDestroy(model, &params, &ism, exposure, &state) == DUSTLIB_OK);
+    Near(DustLibSpeciesProject(&state).fe, surviving_metallic_iron + surviving_lattice_iron);
     Near(TotalDust(&state), protected + survival * (initial_mass - protected));
     Near(state.mass[DUSTLIB_Z08_PROTECTED_IRON], 0.7 * surviving_metallic_iron);
     Near(state.mass[DUSTLIB_Z08_SNII_SILICATE], 0.001 * survival);
@@ -279,28 +279,28 @@ static void TestIronProtection(void)
     DustLibZhukovska2008State metal_poor = {.mass = {
         [DUSTLIB_Z08_SNII_SILICATE] = 0.001, [DUSTLIB_Z08_SNIA_IRON] = tiny_seed_mass,
     }};
-    const double metal_poor_fe = DustLibZhukovska2008Project(&metal_poor).fe;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e4, &metal_poor) == DUSTLIB_OK);
+    const double metal_poor_fe = DustLibSpeciesProject(&metal_poor).fe;
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e4, &metal_poor) == DUSTLIB_OK);
     Near(metal_poor.mass[DUSTLIB_Z08_PROTECTED_IRON], 0.7 * tiny_seed_mass);
     Near(metal_poor.mass[DUSTLIB_Z08_SNIA_IRON], 0.3 * tiny_seed_mass);
     assert(metal_poor.mass[DUSTLIB_Z08_SNII_SILICATE] == 0.001);
-    Near(DustLibZhukovska2008Project(&metal_poor).fe, metal_poor_fe);
+    Near(DustLibSpeciesProject(&metal_poor).fe, metal_poor_fe);
 
     ism.cnm_fraction = 0.2;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e5, &metal_poor) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e5, &metal_poor) == DUSTLIB_OK);
     assert(metal_poor.mass[DUSTLIB_Z08_CNM_IRON] > 0.0);
 
     ism.protected_iron_target_fraction = 1.0;
     DustLibZhukovska2008State protected_only = {.mass = {[DUSTLIB_Z08_SNIA_IRON] = 0.0005}};
-    assert(DustLibZhukovskaISMDestroy(&params, &ism, exposure, &protected_only) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesDestroy(model, &params, &ism, exposure, &protected_only) == DUSTLIB_OK);
     Near(protected_only.mass[DUSTLIB_Z08_PROTECTED_IRON], 0.0005);
     Near(TotalDust(&protected_only), 0.0005);
 }
 
-static void TestSharedISMElementBudget(void)
+static void TestSharedISMElementBudget(const DustLibModel *model)
 {
-    DustLibZhukovska2008Params params = DustLibZhukovska2008DefaultParams();
-    DustLibZhukovskaISMParams ism = DustLibZhukovskaISMDefaultParams();
+    DustLibZhukovska2008Params params = DustLibSpeciesDefaultParams();
+    DustLibZhukovskaISMParams ism = DustLibSpeciesDefaultISMParams();
     ism.use_cnm_silicate = true;
     ism.use_iron_inclusions = true;
     ism.cnm_fraction = 0.3;
@@ -312,11 +312,11 @@ static void TestSharedISMElementBudget(void)
         [DUSTLIB_Z08_SNII_SILICATE] = 0.0001, [DUSTLIB_Z08_SNIA_IRON] = 0.00001,
     }};
     DustLibZhukovska2008State state = seed;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e5, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e5, &state) == DUSTLIB_OK);
     assert(state.mass[DUSTLIB_Z08_CNM_SILICATE] > 0.0);
     assert(state.mass[DUSTLIB_Z08_CNM_IRON] > 0.0);
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e10, &state) == DUSTLIB_OK);
-    const DustLibZhukovska2008Elements solid = DustLibZhukovska2008Project(&state);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e10, &state) == DUSTLIB_OK);
+    const DustLibZhukovska2008Elements solid = DustLibSpeciesProject(&state);
     assert(solid.c <= total.c && solid.o <= total.o && solid.mg <= total.mg &&
            solid.si <= total.si && solid.fe <= total.fe);
     Near(solid.c + solid.o + solid.mg + solid.si + solid.fe, TotalDust(&state));
@@ -325,7 +325,7 @@ static void TestSharedISMElementBudget(void)
     params.cloud_fraction = 0.0;
     ism.cnm_temperature_K = 300.0;
     state = seed;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, 1e5, &state) == DUSTLIB_OK);
+    assert(DustLibTrySpeciesGrow(model, &params, &ism, &total, 1e5, &state) == DUSTLIB_OK);
     assert(state.mass[DUSTLIB_Z08_CNM_SILICATE] > 0.0);
     assert(state.mass[DUSTLIB_Z08_CNM_IRON] == 0.0);
 }
@@ -343,32 +343,32 @@ static void TestModeSelection(void)
     DustLibRunParams run = {0};
     DustLibModel *elemental = NULL;
     assert(DustLibSetRunParamMode(&run, DUSTLIB_ELEMENTAL) == DUSTLIB_OK);
-    assert(DustLibSetRunParamElements(&run, &layout) == DUSTLIB_OK);
+    assert(DustLibSetElementalLayout(&run, &layout) == DUSTLIB_OK);
     assert(DustLibInitialize(&run, &elemental) == DUSTLIB_OK);
     assert(DustLibGetMode(elemental) == DUSTLIB_ELEMENTAL);
-    assert(DustLibGetDustProperties(elemental) != NULL);
+    assert(DustLibGetElementalProperties(elemental) != NULL);
 
     run = (DustLibRunParams){0};
     DustLibModel *species = NULL;
     assert(DustLibSetRunParamMode(&run, DUSTLIB_SPECIES) == DUSTLIB_OK);
     assert(DustLibSetRunParamMode(&run, DUSTLIB_MODE_UNSET) == DUSTLIB_INVALID_INPUT);
     assert(DustLibSetRunParamEnabled(&run, false) == DUSTLIB_OK);
-    assert(DustLibSetRunParamProfile(&run, DUSTLIB_SPECIES) == DUSTLIB_OK);
+    assert(DustLibSetRunParamMode(&run, DUSTLIB_SPECIES) == DUSTLIB_OK);
     assert(run.enabled);
-    assert(DustLibSetRunParamElements(&run, &layout) == DUSTLIB_INVALID_INPUT);
+    assert(DustLibSetElementalLayout(&run, &layout) == DUSTLIB_INVALID_INPUT);
     assert(DustLibInitialize(&run, &species) == DUSTLIB_OK);
     assert(DustLibGetMode(species) == DUSTLIB_SPECIES);
-    assert(DustLibGetDustProperties(species) == NULL);
+    assert(DustLibGetElementalProperties(species) == NULL);
 
     const DustLibAccretionInput input = {.density_cm3 = 100.0, .temperature_K = 50.0, .metallicity = 0.02};
     double timescale = -1.0;
-    assert(DustLibTryAccretionTimescale(species, &input, &timescale) == DUSTLIB_INVALID_INPUT);
+    assert(DustLibTryElementalAccretionTimescale(species, &input, &timescale) == DUSTLIB_INVALID_INPUT);
     assert(timescale == -1.0);
-    assert(DustLibTryAccretionTimescale(elemental, &input, &timescale) == DUSTLIB_OK);
+    assert(DustLibTryElementalAccretionTimescale(elemental, &input, &timescale) == DUSTLIB_OK);
     assert(timescale > 0.0 && isfinite(timescale));
 
-    const DustLibZhukovska2008Params params = DustLibZhukovska2008DefaultParams();
-    DustLibZhukovskaISMParams ism = DustLibZhukovskaISMDefaultParams();
+    const DustLibZhukovska2008Params params = DustLibSpeciesDefaultParams();
+    DustLibZhukovskaISMParams ism = DustLibSpeciesDefaultISMParams();
     ism.use_cnm_silicate = true;
     ism.use_iron_inclusions = true;
     const DustLibZhukovska2008Elements total = {.h = 1.0, .c = 0.002, .o = 0.01,
@@ -382,32 +382,6 @@ static void TestModeSelection(void)
     DustLibZhukovska2008State actual = seed;
     assert(DustLibTrySpeciesGrow(elemental, &params, NULL, &total, dt, &actual) == DUSTLIB_INVALID_INPUT);
     EqualState(&actual, &seed);
-
-    DustLibZhukovska2008State expected = seed;
-    assert(DustLibZhukovska2008Grow(&params, &total, dt, &expected) == DUSTLIB_OK);
-    assert(DustLibTrySpeciesGrow(species, &params, NULL, &total, dt, &actual) == DUSTLIB_OK);
-    EqualState(&actual, &expected);
-    assert(DustLibZhukovska2008Destroy(&params, exposure, &expected) == DUSTLIB_OK);
-    assert(DustLibTrySpeciesDestroy(species, &params, NULL, exposure, &actual) == DUSTLIB_OK);
-    EqualState(&actual, &expected);
-
-    actual = expected = seed;
-    assert(DustLibZhukovskaISMGrow(&params, &ism, &total, dt, &expected) == DUSTLIB_OK);
-    assert(DustLibTrySpeciesGrow(species, &params, &ism, &total, dt, &actual) == DUSTLIB_OK);
-    EqualState(&actual, &expected);
-    assert(DustLibZhukovskaISMDestroy(&params, &ism, exposure, &expected) == DUSTLIB_OK);
-    assert(DustLibTrySpeciesDestroy(species, &params, &ism, exposure, &actual) == DUSTLIB_OK);
-    EqualState(&actual, &expected);
-
-    assert(DustLibZhukovska2008SNYield(DUSTLIB_SNII, &total, &expected) == DUSTLIB_OK);
-    assert(DustLibTrySpeciesSNYield(species, DUSTLIB_SNII, &total, &actual) == DUSTLIB_OK);
-    EqualState(&actual, &expected);
-    assert(DustLibZhukovska2008AGBYield(1.8, 0.001, &expected) == DUSTLIB_OK);
-    assert(DustLibTrySpeciesAGBYield(species, 1.8, 0.001, &actual) == DUSTLIB_OK);
-    EqualState(&actual, &expected);
-    assert(DustLibZhukovska2008AGBIntegratedYield(1.8, 2.0, 0.001, ConstantIMF, &expected) == DUSTLIB_OK);
-    assert(DustLibTrySpeciesAGBIntegratedYield(species, 1.8, 2.0, 0.001, ConstantIMF, &actual) == DUSTLIB_OK);
-    EqualState(&actual, &expected);
 
     DustLibModel *disabled = NULL;
     assert(DustLibSetRunParamEnabled(&run, false) == DUSTLIB_OK);
@@ -439,16 +413,22 @@ static void TestModeSelection(void)
 
 int main(void)
 {
-    TestStellarYields();
-    TestCloudGrowth();
-    TestFullCloudFraction();
-    TestBudgetAndDestruction();
+    DustLibRunParams run = {0};
+    DustLibModel *model = NULL;
+    assert(DustLibSetRunParamMode(&run, DUSTLIB_SPECIES) == DUSTLIB_OK);
+    assert(DustLibInitialize(&run, &model) == DUSTLIB_OK);
+
+    TestStellarYields(model);
+    TestCloudGrowth(model);
+    TestFullCloudFraction(model);
+    TestBudgetAndDestruction(model);
     TestBudgetAtSubnormalMasses();
-    TestISMOptionsOff();
-    TestCNMSilicateGrowth();
-    TestIronProtection();
-    TestSharedISMElementBudget();
+    TestISMOptionsOff(model);
+    TestCNMSilicateGrowth(model);
+    TestIronProtection(model);
+    TestSharedISMElementBudget(model);
     TestModeSelection();
+    DustLibFree(model);
     puts("Zhukovska dust evolution tests passed");
     return 0;
 }

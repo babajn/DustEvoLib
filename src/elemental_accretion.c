@@ -149,10 +149,10 @@ static void ApplyOxygenBudget(const DustLibModel *model, double oxygen_available
     increments[DUSTLIB_ROLE_O] = fmin(demand_exp == 0 ? demand : scalbn(demand, demand_exp), oxygen_available);
 }
 
-void DustLibComputeAccretionIncrements(const DustLibModel *model, double time, double dt,
+void DustLibElementalComputeAccretionIncrements(const DustLibModel *model, double time, double dt,
     const double *total, const double *solid, double *increments, DustLibAccretionDiagnostics *diagnostics)
 {
-    const bool cold = DustLibUsesColdFraction(model);
+    const bool cold = DustLibElementalUsesColdFraction(model);
     const double fraction = cold ? model->local.cold_gas_fraction : 1.0;
     unsigned refractory_roles = 0;
     for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role) {

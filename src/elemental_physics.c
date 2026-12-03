@@ -3,9 +3,9 @@
 #include <float.h>
 #include <math.h>
 
-double DustLibComputeAccretionTimescale(const DustLibModel *model, const DustLibAccretionInput *input)
+double DustLibElementalComputeAccretionTimescale(const DustLibModel *model, const DustLibAccretionInput *input)
 {
-    if (DustLibUsesColdFraction(model)) {
+    if (DustLibElementalUsesColdFraction(model)) {
         if (!model->local.metal_dependent_accretion)
             return model->local.accretion_timescale_yr;
         const double metallicity = input->metallicity_over_solar * model->solar_metal_mass_fraction;
@@ -27,15 +27,15 @@ double DustLibComputeAccretionTimescale(const DustLibModel *model, const DustLib
         (100.0 / input->density_cm3) * sqrt(50.0 / input->temperature_K);
 }
 
-double DustLibComputeGrowthRate(const DustLibModel *model, const DustLibAccretionInput *input,
+double DustLibElementalComputeGrowthRate(const DustLibModel *model, const DustLibAccretionInput *input,
     double total, double solid)
 {
     if (total == 0.0)
         return 0.0;
-    const bool cold_fraction = DustLibUsesColdFraction(model);
+    const bool cold_fraction = DustLibElementalUsesColdFraction(model);
     if (!cold_fraction && solid == 0.0)
         return 0.0;
-    const double time = DustLibComputeAccretionTimescale(model, input);
+    const double time = DustLibElementalComputeAccretionTimescale(model, input);
     const double available = 1.0 - solid / total;
     const double depletion = available > 0.0 ? available : 0.0;
     if (cold_fraction)
@@ -76,12 +76,12 @@ static double LocalFraction(const DustLibModel *model, double gas_mass, double s
     return efficiency;
 }
 
-double DustLibComputeDestructionFraction(const DustLibModel *model, double gas_mass, double metallicity)
+double DustLibElementalComputeDestructionFraction(const DustLibModel *model, double gas_mass, double metallicity)
 {
     return LocalFraction(model, gas_mass, LocalSweptMass(model, metallicity));
 }
 
-double DustLibComputeDestructionDiagnostic(const DustLibModel *model, double gas_mass,
+double DustLibElementalComputeDestructionDiagnostic(const DustLibModel *model, double gas_mass,
     double metallicity, double sn_equivalent)
 {
     const double swept_mass = LocalSweptMass(model, metallicity);
@@ -89,7 +89,7 @@ double DustLibComputeDestructionDiagnostic(const DustLibModel *model, double gas
     return gas_mass / (efficiency * swept_mass * sn_equivalent);
 }
 
-double DustLibComputeDestructionRate(const DustLibModel *model, double solid, double ism,
+double DustLibElementalComputeDestructionRate(const DustLibModel *model, double solid, double ism,
     double sn_rate, double metallicity_over_solar)
 {
     const double swept_mass = model->local.metal_dependent_sn_destruction
@@ -118,7 +118,7 @@ static double OxygenDust(const DustLibModel *model, DustLibSource source, const 
     return 16.0 * (0.0 + mg + si + sulfur + ca + fe);
 }
 
-double DustLibComputeCondense(const DustLibModel *model, DustLibSource source,
+double DustLibElementalComputeCondense(const DustLibModel *model, DustLibSource source,
     size_t index, const double *ejecta)
 {
     const size_t carbon = model->index_by_role[DUSTLIB_ROLE_C];

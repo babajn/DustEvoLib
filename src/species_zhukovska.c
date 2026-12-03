@@ -1,4 +1,4 @@
-#include "dustlib_zhukovska2008.h"
+#include "dustlib_species.h"
 #include "dustlib_internal.h"
 
 #include <math.h>
@@ -33,7 +33,7 @@ static const enum Material component_material[DUSTLIB_ZHUKOVSKA_COMPONENTS] = {
     [DUSTLIB_Z08_PROTECTED_IRON] = IRON,
 };
 
-DustLibZhukovska2008Params DustLibZhukovska2008DefaultParams(void)
+DustLibZhukovska2008Params DustLibSpeciesDefaultParams(void)
 {
     return (DustLibZhukovska2008Params){
         .cloud_fraction = 0.2,
@@ -46,7 +46,7 @@ DustLibZhukovska2008Params DustLibZhukovska2008DefaultParams(void)
     };
 }
 
-DustLibZhukovskaISMParams DustLibZhukovskaISMDefaultParams(void)
+DustLibZhukovskaISMParams DustLibSpeciesDefaultISMParams(void)
 {
     return (DustLibZhukovskaISMParams){
         .cnm_fraction = 0.2,
@@ -87,7 +87,7 @@ static double SolidElement(const DustLibZhukovska2008State *state, enum Element 
     return mass;
 }
 
-DustLibZhukovska2008Elements DustLibZhukovska2008Project(const DustLibZhukovska2008State *state)
+DustLibZhukovska2008Elements DustLibSpeciesProject(const DustLibZhukovska2008State *state)
 {
     return (DustLibZhukovska2008Elements){
         .c = SolidElement(state, C), .o = SolidElement(state, O), .mg = SolidElement(state, MG),
@@ -145,13 +145,13 @@ static void Limit(const DustLibZhukovska2008Elements *total, bool strict,
     }
 }
 
-void DustLibZhukovska2008Limit(const DustLibZhukovska2008Elements *total,
+void DustLibSpeciesLimit(const DustLibZhukovska2008Elements *total,
     DustLibZhukovska2008State *state)
 {
     Limit(total, false, state);
 }
 
-void DustLibZhukovskaISMLimit(const DustLibZhukovska2008Elements *total,
+void DustLibSpeciesLimitISM(const DustLibZhukovska2008Elements *total,
     DustLibZhukovska2008State *state)
 {
     Limit(total, true, state);
@@ -195,7 +195,7 @@ static void SilicatePool(const DustLibZhukovska2008Elements *total, double sic, 
     pool[FE] = fmax(0.0, total->fe - metallic_iron);
 }
 
-DustLibStatus DustLibZhukovska2008Grow(const DustLibZhukovska2008Params *params,
+static DustLibStatus GrowInMolecularClouds(const DustLibZhukovska2008Params *params,
     const DustLibZhukovska2008Elements *total, double dt_yr, DustLibZhukovska2008State *state)
 {
     if (!params || !total || !ValidState(state) || !Nonnegative(dt_yr) ||
@@ -212,7 +212,7 @@ DustLibStatus DustLibZhukovska2008Grow(const DustLibZhukovska2008Params *params,
         return DUSTLIB_OK;
 
     DustLibZhukovska2008State result = *state;
-    DustLibZhukovska2008Limit(total, &result);
+    DustLibSpeciesLimit(total, &result);
     /* For dt > 0, the finite-step exchange tends to one as the cloud
      * fraction tends to one. Do not divide by zero at the endpoint. */
     const double exchange_fraction = params->cloud_fraction == 1.0 ? 1.0 :
@@ -248,7 +248,7 @@ DustLibStatus DustLibZhukovska2008Grow(const DustLibZhukovska2008Params *params,
 
     if (!ValidState(&result))
         return DUSTLIB_INVALID_RESULT;
-    DustLibZhukovska2008Limit(total, &result);
+    DustLibSpeciesLimit(total, &result);
     *state = result;
     return DUSTLIB_OK;
 }
@@ -275,12 +275,6 @@ static DustLibStatus Destroy(const DustLibZhukovska2008Params *params, double sn
         state->mass[i] *= fast_destruction ? silicate_survival : other_survival;
     }
     return DUSTLIB_OK;
-}
-
-DustLibStatus DustLibZhukovska2008Destroy(const DustLibZhukovska2008Params *params,
-    double sn_per_gas_msun, DustLibZhukovska2008State *state)
-{
-    return Destroy(params, sn_per_gas_msun, false, state);
 }
 
 static bool ValidProtection(const DustLibZhukovskaISMParams *ism)
@@ -333,14 +327,14 @@ static double CNMGain(const DustLibZhukovskaISMParams *ism, double dt_yr, double
     return available * (seed / (seed + available * exp(-exposure))) * (-expm1(-exposure));
 }
 
-DustLibStatus DustLibZhukovskaISMGrow(const DustLibZhukovska2008Params *params,
+static DustLibStatus GrowWithISMExtensions(const DustLibZhukovska2008Params *params,
     const DustLibZhukovskaISMParams *ism, const DustLibZhukovska2008Elements *total,
     double dt_yr, DustLibZhukovska2008State *state)
 {
     if (!ValidProtection(ism))
         return DUSTLIB_INVALID_INPUT;
     if (!ism->use_cnm_silicate && !ism->use_iron_inclusions)
-        return DustLibZhukovska2008Grow(params, total, dt_yr, state);
+        return GrowInMolecularClouds(params, total, dt_yr, state);
 
     if (!params || !ValidState(state) || !Nonnegative(ism->cnm_fraction) || ism->cnm_fraction > 1.0 ||
         params->cloud_fraction + ism->cnm_fraction > 1.0 || !Nonnegative(ism->cnm_nh_cm3) ||
@@ -352,11 +346,11 @@ DustLibStatus DustLibZhukovskaISMGrow(const DustLibZhukovska2008Params *params,
     DustLibZhukovska2008State result = *state;
     if (dt_yr > 0.0 && ism->use_iron_inclusions)
         PartitionIron(ism, &result);
-    const DustLibStatus status = DustLibZhukovska2008Grow(params, total, dt_yr, &result);
+    const DustLibStatus status = GrowInMolecularClouds(params, total, dt_yr, &result);
     if (status != DUSTLIB_OK || dt_yr == 0.0)
         return status;
 
-    DustLibZhukovskaISMLimit(total, &result);
+    DustLibSpeciesLimitISM(total, &result);
     if (ism->cnm_fraction > 0.0 && ism->cnm_nh_cm3 > 0.0 && total->h > 0.0 && ism->cnm_temperature_K > 0.0) {
         if (ism->use_cnm_silicate && ism->cnm_temperature_K <= 300.0) {
             const double silicate = MaterialMass(&result, SILICATE);
@@ -380,12 +374,12 @@ DustLibStatus DustLibZhukovskaISMGrow(const DustLibZhukovska2008Params *params,
         return DUSTLIB_INVALID_RESULT;
     if (ism->use_iron_inclusions)
         PartitionIron(ism, &result);
-    DustLibZhukovskaISMLimit(total, &result);
+    DustLibSpeciesLimitISM(total, &result);
     *state = result;
     return DUSTLIB_OK;
 }
 
-DustLibStatus DustLibZhukovskaISMDestroy(const DustLibZhukovska2008Params *params,
+static DustLibStatus DestroyWithISMExtensions(const DustLibZhukovska2008Params *params,
     const DustLibZhukovskaISMParams *ism, double sn_per_gas_msun, DustLibZhukovska2008State *state)
 {
     if (!ValidProtection(ism) || !ValidState(state))
@@ -414,8 +408,8 @@ DustLibStatus DustLibTrySpeciesGrow(const DustLibModel *model,
         return DUSTLIB_INVALID_INPUT;
 
     const double duration = model->enabled ? dt_yr : 0.0;
-    return ism ? DustLibZhukovskaISMGrow(params, ism, total, duration, state)
-               : DustLibZhukovska2008Grow(params, total, duration, state);
+    return ism ? GrowWithISMExtensions(params, ism, total, duration, state)
+               : GrowInMolecularClouds(params, total, duration, state);
 }
 
 DustLibStatus DustLibTrySpeciesDestroy(const DustLibModel *model,
@@ -426,8 +420,8 @@ DustLibStatus DustLibTrySpeciesDestroy(const DustLibModel *model,
         return DUSTLIB_INVALID_INPUT;
 
     const double exposure = model->enabled ? sn_per_gas_msun : 0.0;
-    return ism ? DustLibZhukovskaISMDestroy(params, ism, exposure, state)
-               : DustLibZhukovska2008Destroy(params, exposure, state);
+    return ism ? DestroyWithISMExtensions(params, ism, exposure, state)
+               : Destroy(params, exposure, false, state);
 }
 
 static DustLibStatus SNYield(bool enabled, DustLibSource source,
@@ -455,15 +449,9 @@ static DustLibStatus SNYield(bool enabled, DustLibSource source,
         result.mass[DUSTLIB_Z08_SNIA_IRON] = 0.005 * fmax(0.0, ejecta->fe);
     }
 
-    DustLibZhukovska2008Limit(ejecta, &result);
+    DustLibSpeciesLimit(ejecta, &result);
     *yield = result;
     return DUSTLIB_OK;
-}
-
-DustLibStatus DustLibZhukovska2008SNYield(DustLibSource source,
-    const DustLibZhukovska2008Elements *ejecta, DustLibZhukovska2008State *yield)
-{
-    return SNYield(true, source, ejecta, yield);
 }
 
 DustLibStatus DustLibTrySpeciesSNYield(const DustLibModel *model, DustLibSource source,

@@ -1,4 +1,4 @@
-#include "dustlib_zhukovska2008.h"
+#include "dustlib_species.h"
 #include "dustlib_internal.h"
 
 #include <math.h>
@@ -331,7 +331,7 @@ static DustLibStatus AGBIntegratedYield(bool enabled, double mass_lower, double 
     const double end = fmin(8.0, mass_upper);
     if (left < end) {
         DustLibZhukovska2008State left_yield;
-        DustLibZhukovska2008AGBYield(left, Z, &left_yield);
+        AGBYield(true, left, Z, &left_yield);
         size_t knot = 0;
         while (knot < AGB_MASS_POINTS && initial_masses[knot] <= left)
             ++knot;
@@ -340,7 +340,7 @@ static DustLibStatus AGBIntegratedYield(bool enabled, double mass_lower, double 
             const double right = knot < AGB_MASS_POINTS ? fmin(end, initial_masses[knot]) : end;
             const double width = right - left;
             DustLibZhukovska2008State right_yield;
-            DustLibZhukovska2008AGBYield(right, Z, &right_yield);
+            AGBYield(true, right, Z, &right_yield);
             double left_weight = 0.0;
             double right_weight = 0.0;
             for (size_t i = 0; i < sizeof(node) / sizeof(node[0]); ++i) {
@@ -364,18 +364,6 @@ static DustLibStatus AGBIntegratedYield(bool enabled, double mass_lower, double 
 
     *yield = result;
     return DUSTLIB_OK;
-}
-
-DustLibStatus DustLibZhukovska2008AGBYield(double initial_mass_msun, double Z,
-    DustLibZhukovska2008State *yield)
-{
-    return AGBYield(true, initial_mass_msun, Z, yield);
-}
-
-DustLibStatus DustLibZhukovska2008AGBIntegratedYield(double mass_lower, double mass_upper,
-    double Z, double (*imf_number_density)(double), DustLibZhukovska2008State *yield)
-{
-    return AGBIntegratedYield(true, mass_lower, mass_upper, Z, imf_number_density, yield);
 }
 
 DustLibStatus DustLibTrySpeciesAGBYield(const DustLibModel *model, double initial_mass_msun,

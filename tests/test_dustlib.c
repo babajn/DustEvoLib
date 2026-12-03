@@ -61,15 +61,15 @@ static DustLibRunParams MakeParameters(bool enabled, bool dependent)
         .atomic_weights = weights,
         .solar_metal_mass_fraction = solar,
     };
-    RequireStatus(DustLibSetRunParamProfile(&params, DUSTLIB_STANDARD), DUSTLIB_OK, "profile");
+    RequireStatus(DustLibSetRunParamMode(&params, DUSTLIB_ELEMENTAL), DUSTLIB_OK, "profile");
     RequireStatus(DustLibSetRunParamEnabled(&params, enabled), DUSTLIB_OK, "enabled");
-    RequireStatus(DustLibSetRunParamElements(&params, &elements), DUSTLIB_OK, "layout");
+    RequireStatus(DustLibSetElementalLayout(&params, &elements), DUSTLIB_OK, "layout");
     if (!dependent) {
         DustLibLocalParams local = params.local;
         local.metal_dependent_accretion = false;
         local.metal_dependent_sn_destruction = false;
         local.accretion_timescale_yr = 5.0e7;
-        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "fixed local parameters");
+        RequireStatus(DustLibSetElementalLocalParams(&params, &local), DUSTLIB_OK, "fixed local parameters");
     }
     return params;
 }
@@ -87,7 +87,7 @@ static void CheckLocal(bool dependent)
             for (size_t z = 0; z < LENGTH(metallicities); ++z) {
                 DustLibAccretionInput input = {densities[n], temperatures[t], metallicities[z], NAN};
                 double time = 17.0;
-                const DustLibStatus status = DustLibTryAccretionTimescale(model, &input, &time);
+                const DustLibStatus status = DustLibTryElementalAccretionTimescale(model, &input, &time);
                 if (dependent && metallicities[z] < 0.0) {
                     RequireStatus(status, DUSTLIB_INVALID_INPUT, "negative growth metallicity");
                     RequireBits(time, 17.0, "negative metallicity preserves time destination");
@@ -106,13 +106,13 @@ static void CheckLocal(bool dependent)
     for (size_t m = 0; m < LENGTH(masses); ++m) {
         for (size_t z = 0; z < LENGTH(metallicities); ++z) {
             double fraction;
-            RequireStatus(DustLibTryDestructionFractionPerEvent(model, masses[m], metallicities[z], &fraction),
+            RequireStatus(DustLibTryElementalDestructionFractionPerEvent(model, masses[m], metallicities[z], &fraction),
                 DUSTLIB_OK, "local destruction fraction");
             RequireBits(fraction, OracleLocalFraction(masses[m], metallicities[z], solar, dependent),
                 "local destruction fraction bits");
             for (size_t event = 0; event < LENGTH(equivalents); ++event) {
                 double time;
-                RequireStatus(DustLibTryDestructionTimescaleDiagnostic(model, masses[m], metallicities[z], equivalents[event], &time),
+                RequireStatus(DustLibTryElementalDestructionTimescaleDiagnostic(model, masses[m], metallicities[z], equivalents[event], &time),
                     DUSTLIB_OK, "local destruction diagnostic");
                 RequireBits(time, OracleLocalDiagnostic(masses[m], metallicities[z], solar, equivalents[event], dependent),
                     "local destruction diagnostic bits");
@@ -122,9 +122,9 @@ static void CheckLocal(bool dependent)
 
     const DustLibAccretionInput reference = {100.0, 50.0, 0.02, NAN};
     double rate;
-    RequireStatus(DustLibTryAccretionGrowthRate(model, &reference, 2.0, 1.0, &rate), DUSTLIB_OK, "local growth");
+    RequireStatus(DustLibTryElementalAccretionGrowthRate(model, &reference, 2.0, 1.0, &rate), DUSTLIB_OK, "local growth");
     RequireBits(rate, 0.5 / (dependent ? 2.0e7 : 5.0e7), "local growth bits");
-    RequireStatus(DustLibTryAccretionGrowthRate(model, &reference, 1.0, 2.0, &rate), DUSTLIB_OK, "local depleted growth");
+    RequireStatus(DustLibTryElementalAccretionGrowthRate(model, &reference, 1.0, 2.0, &rate), DUSTLIB_OK, "local depleted growth");
     RequireBits(rate, 0.0, "local depleted growth is clamped");
     DustLibFree(model);
 }
@@ -134,7 +134,7 @@ static void CheckCondensation(void)
     DustLibModel *model;
     DustLibRunParams params = MakeParameters(true, true);
     RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize condensation");
-    const DustLibElementProperties *property = DustLibGetDustProperties(model);
+    const DustLibElementProperties *property = DustLibGetElementalProperties(model);
     RequireBits(property[O].condensation_efficiency[DUSTLIB_SNII], 0.8, "nominal oxygen efficiency");
     RequireBits(property[C].condensation_efficiency[DUSTLIB_AGB_C_RICH], 1.0, "nominal AGB C efficiency");
     for (int sample = 0; sample < 64; ++sample) {
@@ -168,7 +168,7 @@ static void CheckCondensation(void)
                     expected = efficiency * ejecta[element];
                 }
                 double actual;
-                RequireStatus(DustLibTryCondense(model, (DustLibSource)source, element, ejecta, &actual),
+                RequireStatus(DustLibTryElementalCondense(model, (DustLibSource)source, element, ejecta, &actual),
                     DUSTLIB_OK, "condensation");
                 RequireBits(actual, expected, "condensation bits");
             }
@@ -182,16 +182,16 @@ static void CheckValidation(void)
     DustLibRunParams params = MakeParameters(false, true);
     DustLibElementLayout invalid = params.elements;
     invalid.index_by_role[DUSTLIB_ROLE_O] = C;
-    RequireStatus(DustLibSetRunParamElements(&params, &invalid), DUSTLIB_INVALID_INPUT, "duplicate element role");
-    RequireStatus(DustLibSetRunParamProfile(&params, (DustLibProfile)-1), DUSTLIB_INVALID_INPUT, "unrecognized profile");
-    const DustLibProfile retired_profiles[] = {(DustLibProfile)0, (DustLibProfile)1};
-    for (size_t i = 0; i < LENGTH(retired_profiles); ++i) {
-        RequireStatus(DustLibSetRunParamProfile(&params, retired_profiles[i]),
-            DUSTLIB_INVALID_INPUT, "retired profile");
+    RequireStatus(DustLibSetElementalLayout(&params, &invalid), DUSTLIB_INVALID_INPUT, "duplicate element role");
+    RequireStatus(DustLibSetRunParamMode(&params, (DustLibMode)-1), DUSTLIB_INVALID_INPUT, "unrecognized mode");
+    const DustLibMode invalid_modes[] = {(DustLibMode)0, (DustLibMode)1};
+    for (size_t i = 0; i < LENGTH(invalid_modes); ++i) {
+        RequireStatus(DustLibSetRunParamMode(&params, invalid_modes[i]),
+            DUSTLIB_INVALID_INPUT, "invalid mode");
         DustLibRunParams retired = params;
-        retired.profile = retired_profiles[i];
+        retired.mode = invalid_modes[i];
         DustLibModel *unchanged = NULL;
-        RequireStatus(DustLibInitialize(&retired, &unchanged), DUSTLIB_INVALID_INPUT, "initialize retired profile");
+        RequireStatus(DustLibInitialize(&retired, &unchanged), DUSTLIB_INVALID_INPUT, "initialize invalid mode");
     }
 
     double local_weights[ELEMENTS];
@@ -204,7 +204,7 @@ static void CheckValidation(void)
         exit(EXIT_FAILURE);
     }
     for (size_t i = 0; i < ELEMENTS; ++i) {
-        if (DustLibGetDustProperties(model)[i].enabled) {
+        if (DustLibGetElementalProperties(model)[i].enabled) {
             fputs("disabled property enabled\n", stderr);
             exit(EXIT_FAILURE);
         }
@@ -216,23 +216,23 @@ static void CheckValidation(void)
     double ejecta[ELEMENTS] = {0.0};
     ejecta[MG] = 1.0;
     double output = 73.1;
-    RequireStatus(DustLibTryCondense(enabled, DUSTLIB_SNII, O, ejecta, &output), DUSTLIB_OK, "owned atomic weights");
+    RequireStatus(DustLibTryElementalCondense(enabled, DUSTLIB_SNII, O, ejecta, &output), DUSTLIB_OK, "owned atomic weights");
     RequireBits(output, 16.0 * (0.8 / weights[MG]), "owned weight result");
     ejecta[MG] = NAN;
-    RequireStatus(DustLibTryCondense(enabled, DUSTLIB_SNII, O, ejecta, &output), DUSTLIB_INVALID_INPUT, "nonfinite ejecta");
+    RequireStatus(DustLibTryElementalCondense(enabled, DUSTLIB_SNII, O, ejecta, &output), DUSTLIB_INVALID_INPUT, "nonfinite ejecta");
     RequireBits(output, 16.0 * (0.8 / weights[MG]), "nonfinite ejecta preserves result");
-    RequireStatus(DustLibTryDestructionFractionPerEvent(enabled, 3000.0, -1.0, &output), DUSTLIB_INVALID_RESULT, "undefined fit");
+    RequireStatus(DustLibTryElementalDestructionFractionPerEvent(enabled, 3000.0, -1.0, &output), DUSTLIB_INVALID_RESULT, "undefined fit");
     RequireBits(output, 16.0 * (0.8 / weights[MG]), "undefined fit preserves result");
     const DustLibAccretionInput bad_input = {100.0, INFINITY, 0.0134, NAN};
-    RequireStatus(DustLibTryAccretionTimescale(enabled, &bad_input, &output), DUSTLIB_INVALID_INPUT, "nonfinite temperature");
+    RequireStatus(DustLibTryElementalAccretionTimescale(enabled, &bad_input, &output), DUSTLIB_INVALID_INPUT, "nonfinite temperature");
     RequireBits(output, 16.0 * (0.8 / weights[MG]), "nonfinite temperature preserves result");
     const DustLibAccretionInput good_input = {100.0, 50.0, 0.0134, NAN};
-    RequireStatus(DustLibTryAccretionTimescale(model, &good_input, &output), DUSTLIB_OK, "disabled time");
+    RequireStatus(DustLibTryElementalAccretionTimescale(model, &good_input, &output), DUSTLIB_OK, "disabled time");
     RequireBits(output, DBL_MAX, "disabled time bits");
-    RequireStatus(DustLibTryAccretionGrowthRate(model, &good_input, 1.0, 0.2, &output), DUSTLIB_OK, "disabled rate");
+    RequireStatus(DustLibTryElementalAccretionGrowthRate(model, &good_input, 1.0, 0.2, &output), DUSTLIB_OK, "disabled rate");
     RequireBits(output, 0.0, "disabled rate bits");
     ejecta[H] = -1.0;
-    RequireStatus(DustLibTryCondense(model, DUSTLIB_SNII, H, ejecta, &output), DUSTLIB_OK, "disabled element");
+    RequireStatus(DustLibTryElementalCondense(model, DUSTLIB_SNII, H, ejecta, &output), DUSTLIB_OK, "disabled element");
     RequireBits(output, -0.0, "disabled element retains signed zero");
     DustLibFree(enabled);
     DustLibFree(model);
@@ -244,7 +244,7 @@ static void CheckStandardSweptMass(void)
     RequireBits(params.local.sn_ambient_density_cm3, 1.0, "standard ambient density default");
     DustLibLocalParams local = params.local;
     local.sn_destruction_efficiency = 1.0;
-    RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "standard local settings");
+    RequireStatus(DustLibSetElementalLocalParams(&params, &local), DUSTLIB_OK, "standard local settings");
     DustLibModel *standard;
     RequireStatus(DustLibInitialize(&params, &standard), DUSTLIB_OK, "initialize standard");
 
@@ -263,7 +263,7 @@ static void CheckStandardSweptMass(void)
     for (size_t i = 0; i < LENGTH(metallicities); ++i) {
         const double z_solar = metallicities[i];
         double fraction;
-        RequireStatus(DustLibTryDestructionFractionPerEvent(standard, gas_mass, z_solar * solar, &fraction),
+        RequireStatus(DustLibTryElementalDestructionFractionPerEvent(standard, gas_mass, z_solar * solar, &fraction),
             DUSTLIB_OK, "standard per-event destruction");
         const double swept_mass = gas_mass * fraction;
         const double expected_mass = 1535.0 * pow(z_solar + 0.039, -0.289);
@@ -271,13 +271,13 @@ static void CheckStandardSweptMass(void)
         RequireBits(round(swept_mass * 100.0) / 100.0, rounded_masses[i], "standard swept mass rounded");
 
         double rate;
-        RequireStatus(DustLibTryDestructionRate(continuous, solid_density, gas_density, sn_rate, z_solar, &rate),
+        RequireStatus(DustLibTryElementalDestructionRate(continuous, solid_density, gas_density, sn_rate, z_solar, &rate),
             DUSTLIB_OK, "continuous rate at n=1");
         RequireBits(rate, solid_density / (gas_density / (0.1 * swept_mass * sn_rate)),
             "continuous rate uses the standard n=1 mass bits");
 
         double time;
-        RequireStatus(DustLibTryDestructionTimescaleDiagnostic(standard, gas_mass, z_solar * solar, sn_equivalent, &time),
+        RequireStatus(DustLibTryElementalDestructionTimescaleDiagnostic(standard, gas_mass, z_solar * solar, sn_equivalent, &time),
             DUSTLIB_OK, "standard destruction diagnostic");
         RequireBits(time, gas_mass / (fraction * swept_mass * sn_equivalent), "standard diagnostic uses swept mass");
     }
@@ -287,24 +287,24 @@ static void CheckStandardSweptMass(void)
     const double invalid_densities[] = {0.0, -1.0, INFINITY, NAN};
     for (size_t i = 0; i < LENGTH(invalid_densities); ++i) {
         local.sn_ambient_density_cm3 = invalid_densities[i];
-        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_INVALID_INPUT,
+        RequireStatus(DustLibSetElementalLocalParams(&params, &local), DUSTLIB_INVALID_INPUT,
             "standard rejects invalid ambient density");
     }
     local.sn_ambient_density_cm3 = 0.25;
-    RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "standard ambient density override");
+    RequireStatus(DustLibSetElementalLocalParams(&params, &local), DUSTLIB_OK, "standard ambient density override");
     RequireStatus(DustLibInitialize(&params, &standard), DUSTLIB_OK, "initialize with ambient density override");
     double fraction;
-    RequireStatus(DustLibTryDestructionFractionPerEvent(standard, gas_mass, solar, &fraction), DUSTLIB_OK,
+    RequireStatus(DustLibTryElementalDestructionFractionPerEvent(standard, gas_mass, solar, &fraction), DUSTLIB_OK,
         "standard destruction with ambient density override");
     RequireBits(gas_mass * fraction, 1535.0 * pow(0.25, -0.202) * pow(1.039, -0.289),
         "standard non-unit density swept mass");
 
     const DustLibAccretionInput input = {100.0, 50.0, 0.02, NAN};
     double time;
-    RequireStatus(DustLibTryAccretionTimescale(standard, &input, &time), DUSTLIB_OK, "standard local accretion time");
+    RequireStatus(DustLibTryElementalAccretionTimescale(standard, &input, &time), DUSTLIB_OK, "standard local accretion time");
     RequireBits(time, 2.0e7, "standard accretion time at reference conditions");
     double rate;
-    RequireStatus(DustLibTryAccretionGrowthRate(standard, &input, 2.0, 1.0, &rate), DUSTLIB_OK,
+    RequireStatus(DustLibTryElementalAccretionGrowthRate(standard, &input, 2.0, 1.0, &rate), DUSTLIB_OK,
         "standard local growth");
     RequireBits(rate, 0.5 / 2.0e7, "standard growth at reference conditions");
     DustLibFree(standard);
@@ -323,7 +323,7 @@ static void CheckStandardGrowth(void)
     const double invalid_fractions[] = {-0.1, 1.1, INFINITY, NAN};
     for (size_t i = 0; i < LENGTH(invalid_fractions); ++i) {
         local.cold_gas_fraction = invalid_fractions[i];
-        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_INVALID_INPUT,
+        RequireStatus(DustLibSetElementalLocalParams(&params, &local), DUSTLIB_INVALID_INPUT,
             "standard rejects invalid cold-gas fraction");
     }
 
@@ -331,22 +331,22 @@ static void CheckStandardGrowth(void)
     const double metallicities[] = {0.0, 0.117, 1.0};
     for (size_t f = 0; f < LENGTH(fractions); ++f) {
         local.cold_gas_fraction = fractions[f];
-        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "standard cold-gas settings");
+        RequireStatus(DustLibSetElementalLocalParams(&params, &local), DUSTLIB_OK, "standard cold-gas settings");
         DustLibModel *model;
         RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize cold-gas model");
         for (size_t z = 0; z < LENGTH(metallicities); ++z) {
             const DustLibAccretionInput input = {NAN, NAN, NAN, metallicities[z]};
             double time;
-            RequireStatus(DustLibTryAccretionTimescale(model, &input, &time), DUSTLIB_OK, "cold-gas time");
+            RequireStatus(DustLibTryElementalAccretionTimescale(model, &input, &time), DUSTLIB_OK, "cold-gas time");
             RequireBits(time, 2.0e7 * (0.02 / (metallicities[z] * solar)), "cold-gas reference time");
             double rate;
-            RequireStatus(DustLibTryAccretionGrowthRate(model, &input, 1.0, 0.23, &rate), DUSTLIB_OK,
+            RequireStatus(DustLibTryElementalAccretionGrowthRate(model, &input, 1.0, 0.23, &rate), DUSTLIB_OK,
                 "standard cold-gas rate");
             RequireBits(rate, fractions[f] * (1.0 - 0.23 / 1.0) * 0.23 / time, "cold-gas rate bits");
-            RequireStatus(DustLibTryAccretionGrowthRate(model, &input, 1.0, 2.0, &rate), DUSTLIB_OK,
+            RequireStatus(DustLibTryElementalAccretionGrowthRate(model, &input, 1.0, 2.0, &rate), DUSTLIB_OK,
                 "standard cold-gas growth after depletion");
             RequireBits(rate, 0.0, "cold-gas growth is clamped after depletion");
-            RequireStatus(DustLibTryAccretionGrowthRate(model, &input, 0.0, 2.0, &rate), DUSTLIB_OK,
+            RequireStatus(DustLibTryElementalAccretionGrowthRate(model, &input, 0.0, 2.0, &rate), DUSTLIB_OK,
                 "standard cold-gas growth with zero total");
             RequireBits(rate, 0.0, "cold-gas growth with zero total is zero");
         }
@@ -362,7 +362,7 @@ static void CheckStandardAccretionNormalization(void)
     for (size_t i = 0; i < LENGTH(invalid_reference); ++i) {
         DustLibLocalParams local = params.local;
         local.accretion_reference_metal_mass_fraction = invalid_reference[i];
-        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_INVALID_INPUT,
+        RequireStatus(DustLibSetElementalLocalParams(&params, &local), DUSTLIB_INVALID_INPUT,
             "reject invalid reference metallicity");
     }
     RequireBits(params.local.accretion_reference_metal_mass_fraction, 0.02, "preserve valid reference after error");
@@ -374,7 +374,7 @@ static void CheckStandardAccretionNormalization(void)
         DustLibRunParams run = params;
         DustLibLocalParams local = run.local;
         local.growth_mode = (DustLibGrowthMode)mode;
-        RequireStatus(DustLibSetRunParamLocal(&run, &local), DUSTLIB_OK, "set normalized growth mode");
+        RequireStatus(DustLibSetElementalLocalParams(&run, &local), DUSTLIB_OK, "set normalized growth mode");
         DustLibModel *model;
         RequireStatus(DustLibInitialize(&run, &model), DUSTLIB_OK, "initialize normalized growth mode");
 
@@ -386,7 +386,7 @@ static void CheckStandardAccretionNormalization(void)
             const double previous_time = cold ? 2.0e7 / relative :
                 OracleLocalAccretion(input.density_cm3, input.temperature_K, metallicity, solar, true);
             double time;
-            RequireStatus(DustLibTryAccretionTimescale(model, &input, &time), DUSTLIB_OK, "normalized accretion time");
+            RequireStatus(DustLibTryElementalAccretionTimescale(model, &input, &time), DUSTLIB_OK, "normalized accretion time");
             RequireReferenceRatio(time / previous_time, 0.02 / 0.0134, "timescale factor from Eq. (20)");
         }
 
@@ -397,10 +397,10 @@ static void CheckStandardAccretionNormalization(void)
             const DustLibStatus expected = zero ? DUSTLIB_OK : DUSTLIB_INVALID_INPUT;
             double time = 17.0, rate = 17.0;
             double step[ELEMENTS] = {[MG] = 17.0};
-            RequireStatus(DustLibTryAccretionTimescale(model, &input, &time), expected, "standard metallicity time status");
-            RequireStatus(DustLibTryAccretionGrowthRate(model, &input, total[MG], solid[MG], &rate),
+            RequireStatus(DustLibTryElementalAccretionTimescale(model, &input, &time), expected, "standard metallicity time status");
+            RequireStatus(DustLibTryElementalAccretionGrowthRate(model, &input, total[MG], solid[MG], &rate),
                 expected, "standard metallicity rate status");
-            RequireStatus(DustLibTryAccretionIncrements(model, &input, 100.0, total, solid, step, NULL),
+            RequireStatus(DustLibTryElementalAccretionIncrements(model, &input, 100.0, total, solid, step, NULL),
                 expected, "standard metallicity increment status");
             RequireBits(time, zero ? INFINITY : 17.0, "zero metallicity timescale or preserved destination");
             RequireBits(rate, zero ? 0.0 : 17.0, "zero metallicity rate or preserved destination");
@@ -410,15 +410,15 @@ static void CheckStandardAccretionNormalization(void)
         if (!cold) {
             DustLibAccretionInput input = {10.0, 1000.0, 0.02, NAN};
             double time;
-            RequireStatus(DustLibTryAccretionTimescale(model, &input, &time), DUSTLIB_OK, "exact thresholds");
+            RequireStatus(DustLibTryElementalAccretionTimescale(model, &input, &time), DUSTLIB_OK, "exact thresholds");
             RequireBits(time, 2.0e7 * (100.0 / 10.0) * sqrt(50.0 / 1000.0),
                 "local accretion at the inclusive thresholds");
             input.density_cm3 = nextafter(10.0, 0.0);
-            RequireStatus(DustLibTryAccretionTimescale(model, &input, &time), DUSTLIB_OK, "just below density threshold");
+            RequireStatus(DustLibTryElementalAccretionTimescale(model, &input, &time), DUSTLIB_OK, "just below density threshold");
             RequireBits(time, DBL_MAX, "density threshold prevents accretion");
             input.density_cm3 = 10.0;
             input.temperature_K = nextafter(1000.0, INFINITY);
-            RequireStatus(DustLibTryAccretionTimescale(model, &input, &time), DUSTLIB_OK, "just above temperature threshold");
+            RequireStatus(DustLibTryElementalAccretionTimescale(model, &input, &time), DUSTLIB_OK, "just above temperature threshold");
             RequireBits(time, DBL_MAX, "temperature threshold prevents accretion");
         }
         DustLibFree(model);
@@ -426,12 +426,12 @@ static void CheckStandardAccretionNormalization(void)
         local.accretion_reference_metal_mass_fraction = 1.0;
         DustLibElementLayout elements = run.elements;
         elements.solar_metal_mass_fraction = 0.03125;
-        RequireStatus(DustLibSetRunParamElements(&run, &elements), DUSTLIB_OK, "set different solar mass fraction");
-        RequireStatus(DustLibSetRunParamLocal(&run, &local), DUSTLIB_OK, "upper bound for reference mass fraction");
+        RequireStatus(DustLibSetElementalLayout(&run, &elements), DUSTLIB_OK, "set different solar mass fraction");
+        RequireStatus(DustLibSetElementalLocalParams(&run, &local), DUSTLIB_OK, "upper bound for reference mass fraction");
         RequireStatus(DustLibInitialize(&run, &model), DUSTLIB_OK, "initialize with reference override");
         const DustLibAccretionInput input = {100.0, 50.0, 0.0625, 2.0};
         double time;
-        RequireStatus(DustLibTryAccretionTimescale(model, &input, &time), DUSTLIB_OK, "accretion time at overridden reference");
+        RequireStatus(DustLibTryElementalAccretionTimescale(model, &input, &time), DUSTLIB_OK, "accretion time at overridden reference");
         RequireBits(time, 2.0e7 * 16.0, "standard uses overridden reference and physical metallicity");
         DustLibFree(model);
     }
@@ -446,7 +446,7 @@ static void CheckStandardContinuousDestruction(void)
     const double metallicities[] = {0.0, 0.1, 1.0};
     for (size_t z = 0; z < LENGTH(metallicities); ++z) {
         double rate;
-        RequireStatus(DustLibTryDestructionRate(model, solid, ism, sn_rate, metallicities[z], &rate),
+        RequireStatus(DustLibTryElementalDestructionRate(model, solid, ism, sn_rate, metallicities[z], &rate),
             DUSTLIB_OK, "standard continuous destruction");
         RequireBits(rate, OracleContinuousDestruction(solid, ism, sn_rate, metallicities[z]),
             "standard continuous destruction at default settings");
@@ -456,12 +456,12 @@ static void CheckStandardContinuousDestruction(void)
     DustLibLocalParams local = params.local;
     local.sn_ambient_density_cm3 = 0.25;
     local.sn_destruction_efficiency = 0.3;
-    RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "standard continuous destruction settings");
+    RequireStatus(DustLibSetElementalLocalParams(&params, &local), DUSTLIB_OK, "standard continuous destruction settings");
     RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK,
         "initialize with continuous destruction settings");
     const double swept_mass = 1535.0 * pow(0.25, -0.202) * pow(1.039, -0.289);
     double rate;
-    RequireStatus(DustLibTryDestructionRate(model, solid, ism, sn_rate, 1.0, &rate),
+    RequireStatus(DustLibTryElementalDestructionRate(model, solid, ism, sn_rate, 1.0, &rate),
         DUSTLIB_OK, "standard continuous destruction with local settings");
     RequireBits(rate, solid / (ism / (0.3 * swept_mass * sn_rate)),
         "standard continuous destruction honors ambient density and efficiency");
@@ -480,13 +480,13 @@ static void CheckCarbonRichCondensation(void)
         const double excess = carbon[i] - 0.75 * oxygen[i];
         const double expected = excess > 0.0 ? excess : 0.0;
         double mass;
-        RequireStatus(DustLibTryCondense(model, DUSTLIB_AGB_C_RICH, C, ejecta, &mass),
+        RequireStatus(DustLibTryElementalCondense(model, DUSTLIB_AGB_C_RICH, C, ejecta, &mass),
             DUSTLIB_OK, "carbon-rich carbon condensation");
         RequireBits(mass, expected, "carbon floor");
     }
     double ejecta[ELEMENTS] = {[C] = -DBL_MAX, [O] = DBL_MAX};
     double mass = 17.0;
-    RequireStatus(DustLibTryCondense(model, DUSTLIB_AGB_C_RICH, C, ejecta, &mass),
+    RequireStatus(DustLibTryElementalCondense(model, DUSTLIB_AGB_C_RICH, C, ejecta, &mass),
         DUSTLIB_INVALID_RESULT, "carbon-rich carbon overflow");
     RequireBits(mass, 17.0, "overflow leaves result untouched");
     DustLibFree(model);
@@ -514,7 +514,7 @@ static void CheckAsuraClassifiedEjecta(void)
                 [O] = oxygen[i] * recipient_weights[j],
             };
             double mass;
-            RequireStatus(DustLibTryCondense(model, DUSTLIB_AGB_C_RICH, C, ejecta, &mass),
+            RequireStatus(DustLibTryElementalCondense(model, DUSTLIB_AGB_C_RICH, C, ejecta, &mass),
                 DUSTLIB_OK, "ASURA-classified carbon condensation");
             RequireBits(mass, ejecta[C] - 0.75 * ejecta[O], "ASURA-classified ejecta unchanged");
         }
@@ -561,15 +561,15 @@ static void CheckAgbEjectaClassifier(void)
     for (size_t i = 0; i < LENGTH(cases); ++i) {
         double ejecta[ELEMENTS] = {[C] = 1024.0, [N] = cases[i].carbon, [NE] = cases[i].oxygen};
         DustLibSource source = DUSTLIB_SNII;
-        RequireStatus(DustLibTryClassifyAGBEjecta(model, ejecta, &source), DUSTLIB_OK, cases[i].name);
+        RequireStatus(DustLibTryElementalClassifyAGBEjecta(model, ejecta, &source), DUSTLIB_OK, cases[i].name);
         RequireBits(source, cases[i].expected, cases[i].name);
     }
 
     const double ejecta[ELEMENTS] = {0};
     DustLibSource source = DUSTLIB_SNII;
-    RequireStatus(DustLibTryClassifyAGBEjecta(NULL, ejecta, &source), DUSTLIB_INVALID_INPUT, "missing model");
-    RequireStatus(DustLibTryClassifyAGBEjecta(model, NULL, &source), DUSTLIB_INVALID_INPUT, "missing ejecta");
-    RequireStatus(DustLibTryClassifyAGBEjecta(model, ejecta, NULL), DUSTLIB_INVALID_INPUT, "missing source");
+    RequireStatus(DustLibTryElementalClassifyAGBEjecta(NULL, ejecta, &source), DUSTLIB_INVALID_INPUT, "missing model");
+    RequireStatus(DustLibTryElementalClassifyAGBEjecta(model, NULL, &source), DUSTLIB_INVALID_INPUT, "missing ejecta");
+    RequireStatus(DustLibTryElementalClassifyAGBEjecta(model, ejecta, NULL), DUSTLIB_INVALID_INPUT, "missing source");
     RequireBits(source, DUSTLIB_SNII, "AGB classification errors leave source untouched");
     DustLibFree(model);
 }
@@ -605,7 +605,7 @@ static void CheckOxygenCoupling(void)
     for (int mode = DUSTLIB_GROWTH_LOCAL_THRESHOLDS; mode <= DUSTLIB_GROWTH_COLD_FRACTION; ++mode) {
         DustLibLocalParams local = params.local;
         local.growth_mode = (DustLibGrowthMode)mode;
-        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "set coupled growth mode");
+        RequireStatus(DustLibSetElementalLocalParams(&params, &local), DUSTLIB_OK, "set coupled growth mode");
         DustLibModel *model;
         RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize coupled growth");
         const bool cold = mode == DUSTLIB_GROWTH_COLD_FRACTION;
@@ -613,7 +613,7 @@ static void CheckOxygenCoupling(void)
         double total[ELEMENTS] = {[C] = 1.0, [O] = 5.0, [MG] = 1.0, [SI] = 1.0, [S] = 1.0, [CA] = 1.0, [FE] = 1.0};
         double unlimited[ELEMENTS], increment[ELEMENTS];
         DustLibAccretionDiagnostics diagnostics;
-        RequireStatus(DustLibTryAccretionIncrements(model, input, dt, total, solid, unlimited, &diagnostics),
+        RequireStatus(DustLibTryElementalAccretionIncrements(model, input, dt, total, solid, unlimited, &diagnostics),
             DUSTLIB_OK, "ample oxygen growth");
         RequireBoundedIncrements(total, solid, unlimited);
         RequireBits(diagnostics.individual_cap_roles | diagnostics.oxygen_limited_roles | diagnostics.overtotal_roles,
@@ -621,7 +621,7 @@ static void CheckOxygenCoupling(void)
         for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role) {
             const size_t index = roles[role];
             double rate;
-            RequireStatus(DustLibTryAccretionGrowthRate(model, input, total[index], solid[index], &rate),
+            RequireStatus(DustLibTryElementalAccretionGrowthRate(model, input, total[index], solid[index], &rate),
                 DUSTLIB_OK, "refractory scalar oracle");
             RequireBits(unlimited[index], rate * dt, "refractory Euler proposals");
         }
@@ -632,7 +632,7 @@ static void CheckOxygenCoupling(void)
         RequireBits(unlimited[C], carbon_rate * dt, "carbon uses its own bound for depletion");
 
         total[O] = 0.5 * unlimited[O];
-        RequireStatus(DustLibTryAccretionIncrements(model, input, dt, total, solid, increment, &diagnostics),
+        RequireStatus(DustLibTryElementalAccretionIncrements(model, input, dt, total, solid, increment, &diagnostics),
             DUSTLIB_OK, "half oxygen inventory");
         RequireBoundedIncrements(total, solid, increment);
         RequireBits(diagnostics.oxygen_limited_roles, all_refractory, "all refractory roles are oxygen limited");
@@ -642,7 +642,7 @@ static void CheckOxygenCoupling(void)
         RequireBits(increment[C], unlimited[C], "carbon is independent of oxygen");
 
         total[O] = 0.0;
-        RequireStatus(DustLibTryAccretionIncrements(model, input, dt, total, solid, increment, &diagnostics),
+        RequireStatus(DustLibTryElementalAccretionIncrements(model, input, dt, total, solid, increment, &diagnostics),
             DUSTLIB_OK, "no available oxygen");
         RequireBits(diagnostics.oxygen_limited_roles, all_refractory, "no oxygen suppresses all refractory growth");
         for (size_t role = DUSTLIB_ROLE_MG; role <= DUSTLIB_ROLE_FE; ++role)
@@ -663,7 +663,7 @@ static void CheckCoupledBounds(void)
     double solid[ELEMENTS] = {[C] = 0.3, [MG] = 0x1.86ac7ed98dbdep-2};
     double step[ELEMENTS];
     DustLibAccretionDiagnostics diagnostics;
-    RequireStatus(DustLibTryAccretionIncrements(model, &input, 1.0e8, total, solid, step, &diagnostics),
+    RequireStatus(DustLibTryElementalAccretionIncrements(model, &input, 1.0e8, total, solid, step, &diagnostics),
         DUSTLIB_OK, "100 Myr step growth");
     RequireBoundedIncrements(total, solid, step);
     RequireBits(step[MG], 0x1.1db3802e09c73p+0, "Mg rounded residual corrected by one ULP");
@@ -676,7 +676,7 @@ static void CheckCoupledBounds(void)
     solid[C] = 0.5;
     solid[MG] = total[MG] * 2.0;
     solid[H] = 1.0;
-    RequireStatus(DustLibTryAccretionIncrements(model, &input, 1.0e8, total, solid, step, &diagnostics),
+    RequireStatus(DustLibTryElementalAccretionIncrements(model, &input, 1.0e8, total, solid, step, &diagnostics),
         DUSTLIB_OK, "above carbon bound and overtotal inputs");
     RequireBits(step[C], 0.0, "already above carbon bound does not lose mass");
     RequireBits(step[MG], 0.0, "overtotal Mg has zero growth");
@@ -684,7 +684,7 @@ static void CheckCoupledBounds(void)
     RequireBits(diagnostics.overtotal_roles, 1u << DUSTLIB_ROLE_MG, "overtotal tracked role mask");
     RequireBits(diagnostics.overtotal_count, 2.0, "overtotal count includes untracked species");
 
-    RequireStatus(DustLibTryAccretionIncrements(model, &input, 0.0, total, solid, step, &diagnostics),
+    RequireStatus(DustLibTryElementalAccretionIncrements(model, &input, 0.0, total, solid, step, &diagnostics),
         DUSTLIB_OK, "zero time step");
     RequireBits(step[C], 0.0, "zero time step increment");
     RequireBits(diagnostics.individual_cap_roles, 0.0, "zero time step has no accretion cap");
@@ -692,22 +692,22 @@ static void CheckCoupledBounds(void)
 
     const DustLibAccretionInput inactive = {5.0, 50.0, solar, NAN};
     solid[MG] = 0.5;
-    RequireStatus(DustLibTryAccretionIncrements(model, &inactive, DBL_MAX, total, solid, step, NULL),
+    RequireStatus(DustLibTryElementalAccretionIncrements(model, &inactive, DBL_MAX, total, solid, step, NULL),
         DUSTLIB_OK, "subthreshold finite step");
     RequireBits(step[MG], 0.0, "threshold disables growth even at huge dt");
 
     step[C] = 15.0;
     diagnostics.overtotal_count = 7;
-    RequireStatus(DustLibTryAccretionIncrements(model, &input, -1.0, total, solid, step, &diagnostics),
+    RequireStatus(DustLibTryElementalAccretionIncrements(model, &input, -1.0, total, solid, step, &diagnostics),
         DUSTLIB_INVALID_INPUT, "reject negative dt");
-    RequireStatus(DustLibTryAccretionIncrements(model, &input, NAN, total, solid, step, &diagnostics),
+    RequireStatus(DustLibTryElementalAccretionIncrements(model, &input, NAN, total, solid, step, &diagnostics),
         DUSTLIB_INVALID_INPUT, "reject NaN dt");
     solid[SI] = -0.1;
-    RequireStatus(DustLibTryAccretionIncrements(model, &input, 1.0, total, solid, step, &diagnostics),
+    RequireStatus(DustLibTryElementalAccretionIncrements(model, &input, 1.0, total, solid, step, &diagnostics),
         DUSTLIB_INVALID_INPUT, "reject negative solid mass");
     solid[SI] = 0.0;
     total[H] = NAN;
-    RequireStatus(DustLibTryAccretionIncrements(model, &input, 1.0, total, solid, step, &diagnostics),
+    RequireStatus(DustLibTryElementalAccretionIncrements(model, &input, 1.0, total, solid, step, &diagnostics),
         DUSTLIB_INVALID_INPUT, "reject NaN untracked total mass");
     RequireBits(step[C], 15.0, "invalid input leaves increments untouched");
     RequireBits(diagnostics.overtotal_count, 7.0, "invalid input leaves diagnostics untouched");
@@ -726,7 +726,7 @@ static void CheckLargeCoupledIncrements(void)
         [S] = DBL_MAX / 4, [CA] = DBL_MAX / 4, [FE] = DBL_MAX / 4};
     double step[ELEMENTS];
     DustLibAccretionDiagnostics diagnostics;
-    RequireStatus(DustLibTryAccretionIncrements(model, &input, DBL_MAX, total, solid, step, &diagnostics),
+    RequireStatus(DustLibTryElementalAccretionIncrements(model, &input, DBL_MAX, total, solid, step, &diagnostics),
         DUSTLIB_OK, "overflowing oxygen demand and Euler proposals");
     RequireBoundedIncrements(total, solid, step);
     long double demand = 0.0L;
@@ -743,11 +743,11 @@ static void CheckLargeCoupledIncrements(void)
 
     DustLibLocalParams local = params.local;
     local.accretion_timescale_yr = 0x1p-100;
-    RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "set short accretion time");
+    RequireStatus(DustLibSetElementalLocalParams(&params, &local), DUSTLIB_OK, "set short accretion time");
     RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize short-time case");
     for (size_t role = DUSTLIB_ROLE_SI; role <= DUSTLIB_ROLE_FE; ++role)
         solid[roles[role]] = 0.0;
-    RequireStatus(DustLibTryAccretionIncrements(model, &input, 0x1p-100, total, solid, step, NULL),
+    RequireStatus(DustLibTryElementalAccretionIncrements(model, &input, 0x1p-100, total, solid, step, NULL),
         DUSTLIB_OK, "overflowing rate with representable Euler proposal");
     RequireBits(step[MG], solid[MG] * 0.75, "scale an overflowing rate before the time step");
     DustLibFree(model);
@@ -770,14 +770,14 @@ static void CheckSubnormalOxygenBudget(void)
     for (int mode = DUSTLIB_GROWTH_LOCAL_THRESHOLDS; mode <= DUSTLIB_GROWTH_COLD_FRACTION; ++mode) {
         DustLibLocalParams local = params.local;
         local.growth_mode = (DustLibGrowthMode)mode;
-        RequireStatus(DustLibSetRunParamLocal(&params, &local), DUSTLIB_OK, "set subnormal growth mode");
+        RequireStatus(DustLibSetElementalLocalParams(&params, &local), DUSTLIB_OK, "set subnormal growth mode");
         DustLibModel *model;
         RequireStatus(DustLibInitialize(&params, &model), DUSTLIB_OK, "initialize subnormal oxygen test");
         for (int units = 1; units <= 3; ++units) {
             total[O] = units * unit;
             double step[ELEMENTS];
             DustLibAccretionDiagnostics diagnostics;
-            RequireStatus(DustLibTryAccretionIncrements(model, &input, dt, total, solid, step, &diagnostics),
+            RequireStatus(DustLibTryElementalAccretionIncrements(model, &input, dt, total, solid, step, &diagnostics),
                 DUSTLIB_OK, "subnormal oxygen demand");
             RequireBoundedIncrements(total, solid, step);
             /* Five proposed increments of one unit require about 2.41 units of oxygen. */

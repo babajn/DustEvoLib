@@ -18,11 +18,8 @@ typedef enum {
 typedef enum {
     DUSTLIB_MODE_UNSET = 0,
     DUSTLIB_ELEMENTAL = 2,
-    DUSTLIB_SPECIES = 3,
-    DUSTLIB_STANDARD = DUSTLIB_ELEMENTAL /* Legacy name and value. */
+    DUSTLIB_SPECIES = 3
 } DustLibMode;
-
-typedef DustLibMode DustLibProfile;
 
 typedef enum {
     DUSTLIB_ROLE_C,
@@ -91,7 +88,7 @@ typedef struct {
 } DustLibAccretionDiagnostics;
 
 typedef struct {
-    DustLibProfile profile;
+    DustLibMode mode;
     bool enabled;
     DustLibElementLayout elements;
     DustLibLocalParams local;
@@ -110,13 +107,11 @@ typedef struct {
 /* Select a mode on zeroed parameters before applying overrides. A successful
  * selection enables dust and sets Elemental local defaults or clears them for Species.
  * Only Elemental requires an element layout and accepts DustLibLocalParams.
- * Species operations are declared in dustlib_zhukovska2008.h. */
+ * Species operations are declared in dustlib_species.h. */
 DustLibStatus DustLibSetRunParamMode(DustLibRunParams *params, DustLibMode mode);
-/* Compatibility alias for DustLibSetRunParamMode. DUSTLIB_STANDARD selects Elemental. */
-DustLibStatus DustLibSetRunParamProfile(DustLibRunParams *params, DustLibProfile profile);
 DustLibStatus DustLibSetRunParamEnabled(DustLibRunParams *params, bool enabled);
-DustLibStatus DustLibSetRunParamElements(DustLibRunParams *params, const DustLibElementLayout *elements);
-DustLibStatus DustLibSetRunParamLocal(DustLibRunParams *params, const DustLibLocalParams *local);
+DustLibStatus DustLibSetElementalLayout(DustLibRunParams *params, const DustLibElementLayout *elements);
+DustLibStatus DustLibSetElementalLocalParams(DustLibRunParams *params, const DustLibLocalParams *local);
 
 /* Initialization copies required values. The table returned by the getter lives as long as the model. */
 DustLibStatus DustLibInitialize(const DustLibRunParams *params, DustLibModel **model);
@@ -124,30 +119,30 @@ void DustLibFree(DustLibModel *model);
 /* Returns DUSTLIB_MODE_UNSET for NULL. */
 DustLibMode DustLibGetMode(const DustLibModel *model);
 /* Elemental properties only. Returns NULL for Species or a NULL model. */
-const DustLibElementProperties *DustLibGetDustProperties(const DustLibModel *model);
+const DustLibElementProperties *DustLibGetElementalProperties(const DustLibModel *model);
 
 /* The routines taking a model below require Elemental mode. Calculations leave
  * the destination untouched on error. The model is read-only. */
-DustLibStatus DustLibTryAccretionTimescale(const DustLibModel *model,
+DustLibStatus DustLibTryElementalAccretionTimescale(const DustLibModel *model,
     const DustLibAccretionInput *input, double *years);
 /* Both element quantities must use the same mass or surface density unit. Rates are per year. */
-DustLibStatus DustLibTryAccretionGrowthRate(const DustLibModel *model,
+DustLibStatus DustLibTryElementalAccretionGrowthRate(const DustLibModel *model,
     const DustLibAccretionInput *input, double total_element, double solid_element, double *rate);
 /* All arrays use the configured element layout and a common mass unit.
  * The nonnegative increments are for a step in years.
  * Subnormal refractory products of the common oxygen scale round toward zero.
  * Diagnostics may be NULL. Overtotal inputs receive zero growth and are
  * counted even at zero dt. Outputs are untouched on error. */
-DustLibStatus DustLibTryAccretionIncrements(const DustLibModel *model,
+DustLibStatus DustLibTryElementalAccretionIncrements(const DustLibModel *model,
     const DustLibAccretionInput *input, double dt_years, const double *total,
     const double *solid, double *increment, DustLibAccretionDiagnostics *diagnostics);
 /* Local SN destruction provides a per-event fraction and a diagnostic timescale. */
-DustLibStatus DustLibTryDestructionFractionPerEvent(const DustLibModel *model,
+DustLibStatus DustLibTryElementalDestructionFractionPerEvent(const DustLibModel *model,
     double gas_mass_msun, double metallicity, double *fraction);
-DustLibStatus DustLibTryDestructionTimescaleDiagnostic(const DustLibModel *model,
+DustLibStatus DustLibTryElementalDestructionTimescaleDiagnostic(const DustLibModel *model,
     double gas_mass_msun, double metallicity, double sn_equivalent, double *time);
 /* The continuous SN destruction rate uses surface densities. */
-DustLibStatus DustLibTryDestructionRate(const DustLibModel *model,
+DustLibStatus DustLibTryElementalDestructionRate(const DustLibModel *model,
     double solid_msun_pc2, double ism_msun_pc2, double sn_pc2_yr,
     double metallicity_over_solar, double *rate);
 /* Thermal sputtering mass loss in [0, 1] over a step with fixed gas conditions
@@ -159,11 +154,11 @@ DustLibStatus DustLibTryThermalSputteringFraction(double density_g_cm3,
 /* Use unweighted AGB ejecta in the caller's mass unit with the ASURA
  * 1e-20 number-count floor. A C/O ratio greater than 1 is carbon-rich.
  * Other ratios, including NaN, are oxygen-rich. */
-DustLibStatus DustLibTryClassifyAGBEjecta(const DustLibModel *model,
+DustLibStatus DustLibTryElementalClassifyAGBEjecta(const DustLibModel *model,
     const double *ejecta, DustLibSource *source);
 
 /* Ejecta and result use the same mass unit. The array follows the configured element layout. */
-DustLibStatus DustLibTryCondense(const DustLibModel *model, DustLibSource source,
+DustLibStatus DustLibTryElementalCondense(const DustLibModel *model, DustLibSource source,
     size_t element_index, const double *ejecta, double *solid);
 
 #ifdef __cplusplus
