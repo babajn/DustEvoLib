@@ -4,7 +4,11 @@ OneZoneGCE で Baba et al. (2023) の基準計算を実行し、化学進化・�
 
 ## OneZoneGCE と観測表の入手
 
-1. OneZoneGCE の `dust-species-mode` ブランチをチェックアウトします。再現用のコミット `21b0aae` には次の3ファイルが揃っています。 [OneZoneGCE の再現用コミット](https://github.com/babajn/OneZoneGCE/tree/21b0aae65d34ee2607cc09db74097bf8f25435a4)
+1. DustEvoLib のリポジトリルートから OneZoneGCE をクローンします。再現例は既定で `dust-species-mode` にあるコミット `21b0aae` を読みます。通常のクローンでこのコミットを取得でき、ブランチの切り替えは不要です。このコミットには次の3ファイルが揃っています。 [OneZoneGCE の再現用コミット](https://github.com/babajn/OneZoneGCE/tree/21b0aae65d34ee2607cc09db74097bf8f25435a4)
+
+   ```sh
+   git clone https://github.com/babajn/OneZoneGCE.git ../OneZoneGCE
+   ```
 
    ```text
    OneZoneGCE/
@@ -37,8 +41,10 @@ DustEvoLib のリポジトリルートから実行します。Python 3.12 で動
 python -m pip install -r examples/baba2023/requirements.txt
 python examples/baba2023/reproduce.py run \
   --onezone ../OneZoneGCE \
+  --onezone-revision 21b0aae65d34ee2607cc09db74097bf8f25435a4 \
   --observations /path/to/baba2023-observations.zip \
-  --output build/baba2023-main
+  --output build/baba2023-main \
+  --check
 ```
 
 | モード | 実行内容 |
@@ -49,6 +55,8 @@ python examples/baba2023/reproduce.py run \
 
 改訂版の比較ノートブックは、H₂ 連動の2ケースについて円盤のダスト対金属比、生成源別の質量割合、ダスト種別の組成の時間変化を `species_dust_history.png` と `species_dust_history.csv` に出力します。`main` と `all` では OneZoneGCE が生成する `zhukovska2008_dust.tsv` を読み、`cached` では改訂版に対応する NPZ を読みます。
 
-`--output` には新しいディレクトリを指定します。`--jobs N` で基準計算後の独立したケースを並列実行できます。GCE の C ソースと基準パラメータは OneZoneGCE の `HEAD` から、ノートブックと NPZ は作業ツリーから出力先に取り込みます。入力ハッシュ、実行設定、両リポジトリのコミットは `provenance.json` に記録します。
+`--output` には新しいディレクトリを指定します。`--jobs N` で基準計算後の独立したケースを並列実行できます。OneZoneGCE の C ソース、基準パラメータ、ノートブック、NPZ はすべて `--onezone-revision` で選んだ同じコミットから読みます。省略時は `21b0aae`、現在のチェックアウトのコミットを使う場合は `--onezone-revision HEAD` を指定します。入力ハッシュ、実行設定、両リポジトリのコミットは `provenance.json` に記録します。
+
+`main` と `all` に `--check` を付けると、再計算から得た比較 CSV 一式を、同じノートブックで NPZ から作った CSV と照合します。既定はバイト単位の一致です。コンパイラによる丸め差を許容する場合は `--check-rtol` と `--check-atol` で相対・絶対許容誤差を指定できます。許容誤差を指定した場合も、CSV のファイル名、列、行順、文字列の値を照合します。参照 CSV は `figures/cached_reference/` に保存され、照合に成功した場合は件数と許容誤差が `provenance.json` に記録されます。
 
 実行済みノートブックは出力先の直下に保存されます。比較の図と CSV は `figures/dust_model_comparison/`、基準モデルの図と C 計算ログは `test1_NIa08/SFR*/`、追加ケースのログと生出力は `runs/` で確認できます。

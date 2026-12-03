@@ -7,6 +7,7 @@ from contextlib import nullcontext
 from hashlib import sha256
 from importlib.metadata import version
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -19,9 +20,11 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 EXAMPLE = Path(__file__).resolve().parent
 DUSTLIB = EXAMPLE.parents[1]
+ONEZONE_REVISION = "21b0aae65d34ee2607cc09db74097bf8f25435a4"
 REPRODUCTION = "Baba2023_reproduction.ipynb"
 COMPARISON = "Baba2023_dust_model_comparison.ipynb"
 CACHE = Path("input/baba2023_dust_model_comparison.npz")
+COMPARISON_EXPORT = Path("figures/dust_model_comparison")
 PARAM_DIR = Path("test1_NIa08")
 YIELD_FILES = (
     "InputSNIIYieldModificationN13Ext.dat",
@@ -62,6 +65,21 @@ def git_output(repo, *args):
     return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
 
 
+def read_revision_inputs(repo, revision, files):
+    inputs = {}
+    for file in files:
+        result = subprocess.run(
+            ["git", "-C", str(repo), "show", f"{revision}:{file}"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        )
+        if result.returncode:
+            raise ValueError(f"Cannot read {file} at OneZoneGCE commit {revision}. "
+                             "Use a revision that includes the Baba2023 inputs. "
+                             f"{result.stderr.decode(errors='replace').strip()}")
+        inputs[file] = result.stdout
+    return inputs
+
+
 def stage_sources(onezone, revision, output):
     # Only stage tracked GCE/CELib source and fiducial parameters at the recorded revision.
     with tempfile.TemporaryFile() as archive:
@@ -84,6 +102,8 @@ def configure(notebook, **settings):
 
 
 def execute_notebook(notebook, output, filename, return_variable=None):
+    os.environ.setdefault("PYDEVD_DISABLE_FILE_VALIDATION", "1")
+
     import matplotlib
     import nbformat
     from IPython.utils.capture import capture_output
@@ -107,9 +127,8 @@ def execute_notebook(notebook, output, filename, return_variable=None):
             with capture_output() as captured:
                 result = shell.run_cell(cell.source, store_history=True)
             if not result.success:
-                raise RuntimeError(f"{filename}, cell {index}:\n{captured.stdout}{captured.stderr}".rstrip()) from (
-                    result.error_before_exec or result.error_in_exec
-                )
+                error = result.error_before_exec or result.error_in_exec
+                raise RuntimeError(f"{filename}, cell {index}: {error}") from error
             cell.outputs = [
                 nbformat.v4.new_output("stream", name=name, text=stream)
                 for name, stream in (("stdout", captured.stdout), ("stderr", captured.stderr)) if stream
@@ -215,6 +234,33 @@ def run_models(output, settings, jobs):
             pass
 
 
+def check_csv_exports(recalculated, cached, *, rtol, atol):
+    import pandas as pd
+
+    actual = {path.name: path for path in recalculated.glob("*.csv")}
+    expected = {path.name: path for path in cached.glob("*.csv")}
+    if not expected:
+        raise RuntimeError(f"No reference CSVs were generated in {cached}.")
+    if actual.keys() != expected.keys():
+        raise RuntimeError(f"CSV exports differ (missing: {sorted(expected.keys() - actual.keys())}; "
+                           f"extra: {sorted(actual.keys() - expected.keys())}).")
+
+    for name in sorted(expected):
+        if actual[name].read_bytes() == expected[name].read_bytes():
+            continue
+        if rtol == 0 and atol == 0:
+            raise RuntimeError(f"{name} differs from the cached CSV.")
+        try:
+            pd.testing.assert_frame_equal(
+                pd.read_csv(actual[name]), pd.read_csv(expected[name]),
+                check_dtype=False, check_exact=False, rtol=rtol, atol=atol,
+            )
+        except AssertionError as error:
+            raise RuntimeError(f"{name} differs from the cached CSV with rtol={rtol:g}, "
+                               f"atol={atol:g}: {str(error).splitlines()[0]}") from error
+    return len(expected)
+
+
 def run(args):
     import nbformat
 
@@ -223,14 +269,12 @@ def run(args):
     files = [COMPARISON, CACHE]
     if recalculate:
         files.append(REPRODUCTION)
-    missing = [str(onezone / file) for file in files if not (onezone / file).is_file()]
-    if missing:
-        raise FileNotFoundError("The companion OneZoneGCE checkout is missing:\n  " + "\n  ".join(missing))
     if output.exists():
         raise FileExistsError(f"Use a new output directory: {output}")
 
-    revision = git_output(onezone, "rev-parse", "--verify", "HEAD")
-    inputs = {file: (onezone / file).read_bytes() for file in files}
+    revision = git_output(onezone, "rev-parse", "--verify", "--end-of-options",
+                          f"{args.onezone_revision}^{{commit}}")
+    inputs = read_revision_inputs(onezone, revision, files)
     observations = read_observations(args.observations) if recalculate else {}
     output.mkdir(parents=True)
     (output / CACHE.parent).mkdir()
@@ -252,9 +296,9 @@ def run(args):
     provenance_path.write_text(json.dumps(provenance, indent=2) + "\n")
 
     comparison = nbformat.reads(inputs[COMPARISON].decode("utf-8"), as_version=4)
-    config = dict(EXPORT_DIR="figures/dust_model_comparison", RESULT_DIRS=None,
-                  SWEEP_RESULT_DIRS=None, CO_SWEEP_RESULT_DIRS=None,
-                  H2_RESULT_DIRS=None, GROWTH_RESULT_DIRS=None)
+    cached_config = dict(RESULT_DIRS=None, SWEEP_RESULT_DIRS=None, CO_SWEEP_RESULT_DIRS=None,
+                         H2_RESULT_DIRS=None, GROWTH_RESULT_DIRS=None)
+    config = dict(cached_config, EXPORT_DIR=str(COMPARISON_EXPORT))
     if recalculate:
         stage_sources(onezone, revision, output)
         # The comparison checks the logged model name, even for the default Elemental case.
@@ -266,6 +310,7 @@ def run(args):
             path.write_bytes(data)
 
         os.environ["DUSTLIB_DIR"] = str(DUSTLIB)
+        os.environ.setdefault("GSL_CONFIG", "gsl-config")
         library_dirs = []
         for prefix in (args.gsl_root, args.pgplot_root):
             if prefix:
@@ -294,6 +339,17 @@ def run(args):
 
     configure(comparison, **config)
     execute_notebook(comparison, output, COMPARISON)
+    if args.check:
+        cached_export = Path("figures/cached_reference")
+        cached = nbformat.reads(inputs[COMPARISON].decode("utf-8"), as_version=4)
+        configure(cached, EXPORT_DIR=str(cached_export), **cached_config)
+        execute_notebook(cached, output, "Baba2023_dust_model_comparison_cached.ipynb")
+        count = check_csv_exports(output / COMPARISON_EXPORT, output / cached_export,
+                                  rtol=args.check_rtol, atol=args.check_atol)
+        provenance["csv_check"] = {"count": count, "rtol": args.check_rtol, "atol": args.check_atol}
+        provenance_path.write_text(json.dumps(provenance, indent=2) + "\n")
+        print(f"Verified {count} CSV exports against the cached reference "
+              f"(rtol={args.check_rtol:g}, atol={args.check_atol:g}).", flush=True)
 
 
 def main():
@@ -304,12 +360,17 @@ def main():
     pack.add_argument("--output", type=Path, required=True, help="A new ZIP file")
     launch = commands.add_parser("run", help="Run the comparison notebook or both notebooks")
     launch.add_argument("--onezone", type=Path, required=True, help="Companion OneZoneGCE Git checkout")
+    launch.add_argument("--onezone-revision", default=ONEZONE_REVISION,
+                        help=f"OneZoneGCE commit or ref (default: {ONEZONE_REVISION[:7]})")
     launch.add_argument("--observations", type=Path, help="Verified obs/ directory or packed ZIP")
     launch.add_argument("--output", type=Path, required=True, help="A new output directory")
     launch.add_argument("--mode", choices=("cached", "main", "all"), default="main")
     launch.add_argument("--gsl-root", type=Path, help="Custom GSL installation prefix")
     launch.add_argument("--pgplot-root", type=Path, help="Custom PGPLOT installation prefix")
     launch.add_argument("--jobs", type=int, default=1, help="Number of concurrent OneZoneGCE variants")
+    launch.add_argument("--check", action="store_true", help="Compare recalculated CSVs with the NPZ reference")
+    launch.add_argument("--check-rtol", type=float, default=0.0, help="Relative CSV comparison tolerance")
+    launch.add_argument("--check-atol", type=float, default=0.0, help="Absolute CSV comparison tolerance")
     args = parser.parse_args()
     try:
         if args.command == "pack-observations":
@@ -319,8 +380,15 @@ def main():
                 launch.error("--observations is required for main and all")
             if args.jobs < 1:
                 launch.error("--jobs must be positive")
+            tolerances = (args.check_rtol, args.check_atol)
+            if any(not math.isfinite(value) or value < 0 for value in tolerances):
+                launch.error("CSV comparison tolerances must be finite and nonnegative")
+            if args.check and args.mode == "cached":
+                launch.error("--check requires main or all")
+            if any(tolerances) and not args.check:
+                launch.error("CSV comparison tolerances require --check")
             run(args)
-    except (BadZipFile, OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (BadZipFile, OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Error: {error}\n")
 
 
