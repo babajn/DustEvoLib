@@ -27,6 +27,10 @@ typedef enum {
     DUSTLIB_Z08_CNM_SILICATE = DUSTLIB_ZHUKOVSKA2008_COMPONENTS,
     DUSTLIB_Z08_CNM_IRON,
     DUSTLIB_Z08_PROTECTED_IRON,
+    /* Optional tabulated SNIa yields. Keep the existing component indices. */
+    DUSTLIB_Z08_SNIA_SILICATE,
+    DUSTLIB_Z08_SNIA_CARBON,
+    DUSTLIB_Z08_SNIA_SIC,
     DUSTLIB_ZHUKOVSKA_COMPONENTS
 } DustLibZhukovska2008Component;
 
