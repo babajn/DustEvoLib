@@ -94,6 +94,28 @@ static void TestCloudGrowth(const DustLibModel *model)
     Near(TotalDust(&state), TotalDust(&previous));
 }
 
+static void TestTabulatedSNIaComponents(const DustLibModel *model)
+{
+    DustLibZhukovska2008State state = {.mass = {
+        [DUSTLIB_Z08_SNIA_SILICATE] = 0.02,
+        [DUSTLIB_Z08_SNIA_CARBON] = 0.01,
+        [DUSTLIB_Z08_SNIA_SIC] = 0.01,
+        [DUSTLIB_Z08_SNIA_IRON] = 0.01,
+    }};
+    const DustLibZhukovska2008Elements total = {
+        .c = 0.002, .o = 0.02, .mg = 0.02, .si = 0.005, .fe = 0.02,
+    };
+    DustLibSpeciesLimitISM(&total, &state);
+    const DustLibZhukovska2008Elements solid = DustLibSpeciesProject(&state);
+    assert(solid.c <= total.c && solid.si <= total.si);
+    Near(solid.c + solid.o + solid.mg + solid.si + solid.fe, TotalDust(&state));
+    const DustLibZhukovska2008State limited = state;
+    const DustLibZhukovska2008Params params = DustLibSpeciesDefaultParams();
+    assert(DustLibTrySpeciesDestroy(model, &params, NULL, 0.001, &state) == DUSTLIB_OK);
+    for (int component = DUSTLIB_Z08_SNIA_SILICATE; component <= DUSTLIB_Z08_SNIA_SIC; ++component)
+        assert(state.mass[component] > 0.0 && state.mass[component] < limited.mass[component]);
+}
+
 static void TestFullCloudFraction(const DustLibModel *model)
 {
     DustLibZhukovska2008Params params = DustLibSpeciesDefaultParams();
@@ -419,6 +441,7 @@ int main(void)
     assert(DustLibInitialize(&run, &model) == DUSTLIB_OK);
 
     TestStellarYields(model);
+    TestTabulatedSNIaComponents(model);
     TestCloudGrowth(model);
     TestFullCloudFraction(model);
     TestBudgetAndDestruction(model);

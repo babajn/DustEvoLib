@@ -31,6 +31,8 @@ static const enum Material component_material[DUSTLIB_ZHUKOVSKA_COMPONENTS] = {
     [DUSTLIB_Z08_CLOUD_CARBON] = CARBON, [DUSTLIB_Z08_CLOUD_IRON] = IRON,
     [DUSTLIB_Z08_CNM_SILICATE] = SILICATE, [DUSTLIB_Z08_CNM_IRON] = IRON,
     [DUSTLIB_Z08_PROTECTED_IRON] = IRON,
+    [DUSTLIB_Z08_SNIA_SILICATE] = SILICATE, [DUSTLIB_Z08_SNIA_CARBON] = CARBON,
+    [DUSTLIB_Z08_SNIA_SIC] = SIC,
 };
 
 DustLibZhukovska2008Params DustLibSpeciesDefaultParams(void)
@@ -68,7 +70,7 @@ static double MaterialMass(const DustLibZhukovska2008State *state, enum Material
     return mass;
 }
 
-/* The protected reservoir is the last bin. It has no accreting surfaces. */
+/* The components after the protected reservoir contain no metallic iron. */
 static double FreeIronMass(const DustLibZhukovska2008State *state)
 {
     double mass = 0.0;

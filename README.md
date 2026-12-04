@@ -160,7 +160,7 @@ $`n_{\mathrm{SN}}`$ は `DustLibLocalParams.sn_ambient_density_cm3` から読み
 
 ### Species の状態と API
 
-呼び出し側は各ガス粒子または円環の `DustLibZhukovska2008State` を保持します。状態配列は `DUSTLIB_ZHUKOVSKA_COMPONENTS`（15成分）で、2008 年版の12成分に CNM シリケート、CNM 金属鉄、包有鉄の3成分を加えたものです。
+呼び出し側は各ガス粒子または円環の `DustLibZhukovska2008State` を保持します。状態配列は `DUSTLIB_ZHUKOVSKA_COMPONENTS`（18成分）です。2008 年版の12成分、CNM シリケート・金属鉄と包有鉄の3成分、収量表を使う場合の SN Ia 由来のシリケート・炭素・SiC の3成分が含まれます。
 
 | 過程 | API |
 | --- | --- |
@@ -171,6 +171,12 @@ $`n_{\mathrm{SN}}`$ は `DustLibLocalParams.sn_ambient_density_cm3` から読み
 - 成長と元素収支制限に渡す `total` は、元素ごとの気相と固相の合計です。`h` は水素の質量です。円環では水素・各元素・ダスト状態に同じ面密度の単位を使えます。
 - SN 破壊には、区間内に配分した超新星数を ISM 質量（M☉）で割った値を渡します。円環では区間の SN 発生数の面密度を ISM 面密度で割ります。
 - ダスト無効時も入力を検査します。有効な入力では成長と破壊は状態を変更せず、恒星供給はゼロです。AGB 積分には非 NULL の IMF 関数が必要で、ダスト無効時はその関数を実行しません。
+
+### 恒星ダスト収量表
+
+[`dustlib_stellar_yields.h`](include/dustlib_stellar_yields.h) の `DustLibLoadStellarYieldTable` で収量表を読み込みます。質量依存表には `Z mass_msun silicate carbon sic iron`、爆発１回あたりの表には `Z silicate carbon sic iron` の列を指定します。ダスト収量の単位は M☉ で、`Z` は初期金属質量分率です。`DustLibTryStellarYield` は表を線形補間し、格子外では最も近い端点を使用します。
+
+呼び出し側の IMF と年齢または質量区間を使用するには、`DustLibTryIntegratedStellarYield` で恒星集団の初期質量 1 M☉ あたりの収量を計算します。同じ区間を使う場合は `DustLibPrepareIntegratedStellarYield` で金属量格子ごとに積分した表を作成し、`DustLibTryStellarYield` で参照できます。呼び出し側は恒星集団の初期質量または爆発数を掛け、種別状態に変換し、実際の元素放出量を上限として適用します。
 
 ### Zhukovska et al. (2008)
 
