@@ -7,7 +7,7 @@ DustEvoLib は、星間ダストの進化を計算する C99 ライブラリで�
 | [Elemental](#elemental)（Dwek–Asano 系） | 元素ごとの固相質量 | [`dustlib.h`](include/dustlib.h) |
 | [Species](#species)（Zhukovska 系） | ガス粒子・円環ごとのダスト種別質量 | [`dustlib_species.h`](include/dustlib_species.h) |
 
-[ビルドとテスト](#ビルドとテスト) · [初期化](#初期化) · [熱スパッタリング](#熱スパッタリング) · [参考文献](#参考文献)
+[ビルドとテスト](#ビルドとテスト) · [初期化](#初期化) · [恒星ダスト収量表](#恒星ダスト収量表) · [熱スパッタリング](#熱スパッタリング) · [参考文献](#参考文献)
 
 ## ビルドとテスト
 
@@ -165,7 +165,8 @@ $`n_{\mathrm{SN}}`$ は `DustLibLocalParams.sn_ambient_density_cm3` から読み
 | 過程 | API |
 | --- | --- |
 | 降着成長・SN 破壊 | `DustLibTrySpeciesGrow`、`DustLibTrySpeciesDestroy` |
-| 恒星からの供給 | `DustLibTrySpeciesSNYield`、`DustLibTrySpeciesAGBYield`、`DustLibTrySpeciesAGBIntegratedYield` |
+| 組み込みの恒星ダスト供給 | `DustLibTrySpeciesSNYield`、`DustLibTrySpeciesAGBYield`、`DustLibTrySpeciesAGBIntegratedYield` |
+| 外部の恒星ダスト収量表 | [`dustlib_stellar_yields.h`](include/dustlib_stellar_yields.h) の読込・補間・積分 API |
 | 元素別固相量への換算・元素収支制限 | `DustLibSpeciesProject`、`DustLibSpeciesLimit`、`DustLibSpeciesLimitISM` |
 
 - 成長と元素収支制限に渡す `total` は、元素ごとの気相と固相の合計です。`h` は水素の質量です。円環では水素・各元素・ダスト状態に同じ面密度の単位を使えます。
@@ -174,13 +175,41 @@ $`n_{\mathrm{SN}}`$ は `DustLibLocalParams.sn_ambient_density_cm3` から読み
 
 ### 恒星ダスト収量表
 
-[`dustlib_stellar_yields.h`](include/dustlib_stellar_yields.h) の `DustLibLoadStellarYieldTable` で収量表を読み込みます。質量依存表には `Z mass_msun silicate carbon sic iron`、爆発１回あたりの表には `Z silicate carbon sic iron` の列を指定します。ダスト収量の単位は M☉ で、`Z` は初期金属質量分率です。`DustLibTryStellarYield` は表を線形補間し、格子外では最も近い端点を使用します。
+[公開ヘッダー `dustlib_stellar_yields.h`](include/dustlib_stellar_yields.h) は、ユーザーが選んだ収量表から、ケイ酸塩・炭素ダスト・SiC・金属鉄の質量を返します。ホストは、得られた質量を放出源に対応する Species の成分に加えます。
 
-呼び出し側の IMF と年齢または質量区間を使用するには、`DustLibTryIntegratedStellarYield` で恒星集団の初期質量 1 M☉ あたりの収量を計算します。同じ区間を使う場合は `DustLibPrepareIntegratedStellarYield` で金属量格子ごとに積分した表を作成し、`DustLibTryStellarYield` で参照できます。呼び出し側は恒星集団の初期質量または爆発数を掛け、種別状態に変換し、実際の元素放出量を上限として適用します。
+#### ファイル形式と補間
+
+| 表の種類 | 先頭行の列名 | 各行の収量 |
+| --- | --- | --- |
+| 初期質量に依存する表（AGB・SN II） | `Z mass_msun silicate carbon sic iron` | 星1個または爆発1回当たりのダスト質量（M☉） |
+| 初期質量に依存しない表（OneZoneGCE の SN Ia） | `Z silicate carbon sic iron` | 爆発1回当たりのダスト質量（M☉） |
+
+空白区切りで、空行と `#` から始まるコメントを使えます。`Z` は恒星集団の出生時の金属質量分率、`mass_msun` は前駆星の初期質量（M☉）、`iron` は金属鉄です。種別の収量は線形の質量で与え、行の座標は重複させません。`DustLibTryStellarYield` は両隣の金属量でそれぞれ質量方向に線形補間し、その結果を金属量方向に線形補間します。各方向で格子範囲を外れた場合は、最も近い端点の値を使います。
+
+#### ホストからの呼び出し
+
+1. `DustLibLoadStellarYieldTable` にファイルパスと質量依存性を渡します。読み込んだ表は再利用でき、使用後は `DustLibFreeStellarYieldTable` で解放します。
+2. 質量依存表では、ホストが恒星寿命や放出イベントに対応する初期質量区間と IMF を選び、`DustLibTryIntegratedStellarYield` に渡します。戻り値は、形成した恒星質量 1 M☉ 当たりの種別収量です。同じ質量区間と IMF を再利用する場合は `DustLibPrepareIntegratedStellarYield` で各金属量節点の積分値を計算し、`DustLibTryStellarYield` で出生時金属量に応じた値を取り出せます。
+3. ホストは、積分収量に恒星集団の形成時質量を掛けます。爆発1回当たりの表には、補間した収量に配分済みの爆発数を掛けます。得られたダスト質量を Species の状態に変換し、`DustLibSpeciesLimit` で実際の放出元素量を上限として適用します。
+
+#### OneZoneGCE の設定例
+
+外部収量表に対応した [OneZoneGCE](https://github.com/babajn/OneZoneGCE) では、Species モードで放出源ごとにファイルを指定できます。パスは計算時の作業ディレクトリから解決するため、別の場所から実行する場合は絶対パスも使えます。
+
+```text
+OZDustModel Zhukovska2008
+OZDustAGBYieldTable input/dust_yields/aton_wide_z.dat
+OZDustSNIIYieldTable input/dust_yields/otaki2026_rot_n0p5.dat
+OZDustSNIaYieldTable input/dust_yields/nozawa2011_w7_n0p01.dat
+```
+
+表を指定しない放出源には、下記の組み込みの恒星供給処方を使います。AGB と SN II の質量依存表には OneZoneGCE に同梱の拡張版 CELib が必要です。OneZoneGCE は選択した CELib の IMF、恒星寿命、放出イベントと元素イールドを用い、収量表を選ぶ設定とは独立に、星間物質での成長・破壊を設定します。
+
+収量表の出典・適用範囲・変換方法は、対応版の OneZoneGCE の `input/dust_yields/README.md` に記載しています。AGB には COLIBRI や ATON 系の表があり、ATON wide Z には `Z=0.0001`〜`0.04` の8節点を収録しています。SN II の Otaki 系列は前駆星の回転と逆衝撃波の処理条件で選べます。上の例は回転あり・逆衝撃波後の表です。SN Ia の Nozawa W7 A1 は周囲の水素核数密度 `0.01 cm^-3` のケースです。
 
 ### Zhukovska et al. (2008)
 
-- `DustLibTrySpeciesSNYield` は式 (16)–(21) と表5の凝縮効率を用います。
+- 組み込みの恒星供給では、`DustLibTrySpeciesSNYield` は式 (16)–(21) と表5の凝縮効率を用います。
   `DustLibTrySpeciesAGBYield` は付録 A.1 の収量を初期質量と金属質量分率で線形補間します。
   初期質量の適用範囲は 0.8–8 M☉ で、表の端から適用範囲の端までは最寄りの収量を使います。
   金属質量分率も表の端で固定します。`DustLibTrySpeciesAGBIntegratedYield` は、
