@@ -65,6 +65,16 @@ def git_output(repo, *args):
     return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
 
 
+def revision_notebook_path(repo, revision, filename):
+    """Use the notebook layout recorded in the selected OneZoneGCE revision."""
+    candidate = Path("notebooks") / filename
+    result = subprocess.run(
+        ["git", "-C", str(repo), "cat-file", "-e", f"{revision}:{candidate}"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+    )
+    return candidate if result.returncode == 0 else Path(filename)
+
+
 def read_revision_inputs(repo, revision, files):
     inputs = {}
     for file in files:
@@ -266,14 +276,16 @@ def run(args):
 
     onezone, output = args.onezone.resolve(), args.output.resolve()
     recalculate = args.mode != "cached"
-    files = [COMPARISON, CACHE]
-    if recalculate:
-        files.append(REPRODUCTION)
     if output.exists():
         raise FileExistsError(f"Use a new output directory: {output}")
 
     revision = git_output(onezone, "rev-parse", "--verify", "--end-of-options",
                           f"{args.onezone_revision}^{{commit}}")
+    comparison_path = revision_notebook_path(onezone, revision, COMPARISON)
+    files = [comparison_path, CACHE]
+    if recalculate:
+        reproduction_path = revision_notebook_path(onezone, revision, REPRODUCTION)
+        files.append(reproduction_path)
     inputs = read_revision_inputs(onezone, revision, files)
     observations = read_observations(args.observations) if recalculate else {}
     output.mkdir(parents=True)
@@ -295,7 +307,7 @@ def run(args):
     provenance_path = output / "provenance.json"
     provenance_path.write_text(json.dumps(provenance, indent=2) + "\n")
 
-    comparison = nbformat.reads(inputs[COMPARISON].decode("utf-8"), as_version=4)
+    comparison = nbformat.reads(inputs[comparison_path].decode("utf-8"), as_version=4)
     cached_config = dict(RESULT_DIRS=None, SWEEP_RESULT_DIRS=None, CO_SWEEP_RESULT_DIRS=None,
                          H2_RESULT_DIRS=None, GROWTH_RESULT_DIRS=None)
     config = dict(cached_config, EXPORT_DIR=str(COMPARISON_EXPORT))
@@ -324,7 +336,7 @@ def run(args):
         # CELib's build stamps its source revision using a git lookup by default.
         build_variable = f"GIT_VERSION={revision}"
         os.environ["MAKEFLAGS"] = f"{os.environ.get('MAKEFLAGS', '')} {build_variable}".strip()
-        reproduction = nbformat.reads(inputs[REPRODUCTION].decode("utf-8"), as_version=4)
+        reproduction = nbformat.reads(inputs[reproduction_path].decode("utf-8"), as_version=4)
         configure(reproduction, PROJECT_DIR_OVERRIDE=None, SOURCE_DIR_OVERRIDE=None,
                   OBS_ROOT_OVERRIDE=".", BUILD_CELIB=True, BUILD_GCE=True, RUN_MODEL=True,
                   SAVE_FIGURES=True, GSL_ROOT=str(args.gsl_root.resolve()) if args.gsl_root else None,
@@ -341,7 +353,7 @@ def run(args):
     execute_notebook(comparison, output, COMPARISON)
     if args.check:
         cached_export = Path("figures/cached_reference")
-        cached = nbformat.reads(inputs[COMPARISON].decode("utf-8"), as_version=4)
+        cached = nbformat.reads(inputs[comparison_path].decode("utf-8"), as_version=4)
         configure(cached, EXPORT_DIR=str(cached_export), **cached_config)
         execute_notebook(cached, output, "Baba2023_dust_model_comparison_cached.ipynb")
         count = check_csv_exports(output / COMPARISON_EXPORT, output / cached_export,
